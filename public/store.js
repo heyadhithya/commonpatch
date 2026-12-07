@@ -15,6 +15,7 @@ function minimalIssue(raw) {
   if (typeof raw.repo !== 'string' || raw.repo.toLowerCase() !== repo.toLowerCase() || Number(raw.number) !== number || !raw.title) return null;
   const result = {id:raw.id, repo, number, url:'https://github.com/'+repo+'/issues/'+number};
   for (const key of ['title','category','project','language','createdAt','updatedAt']) result[key] = String(raw[key] || '').slice(0,1000);
+  if (raw.external === true) result.external = true;
   result.labels = (Array.isArray(raw.labels) ? raw.labels : []).filter(l => typeof l === 'string').slice(0,35);
   result.comments = Math.max(0, Number(raw.comments)||0);
   result.assigneeCount = Math.max(0, Number(raw.assigneeCount)||0);

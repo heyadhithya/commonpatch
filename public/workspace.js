@@ -1,3 +1,5 @@
+import {dailyView, availableAt, checkedIssues, recordStatus, pulse, preferences, setPreferences, checkSaved, externalRef, dailyKey} from './daily.js';
+import {discoveryView,tickDiscovery,refreshDiscovery} from './discover.js';
 import {categories, icon, esc} from './icons.js';
 import {snapshotBoard, onlineBoard, readSaved, refreshSavedTitle, toggleSaved, saveCollection, isSaved, filterIssues, starter, collectionIssue, parseCollection, collectionLink} from './store.js';
 import {openIssue, getIssuePlan, stages} from './detail.js';
@@ -19,6 +21,8 @@ let settled = false;
 let loading = true;
 let loadError = '';
 let latestRequest = 0;
+let lastAttempt = 0;
+let feedLimit=5;
 let routeKey = null;
 let toastTimer;
 let visibleIssues = new Map();
@@ -91,9 +95,10 @@ function renderIssue(issue, planInfo=false) {
   const date=age(issue.updatedAt);
   const plan = planInfo ? getIssuePlan(issue) : null;
   const progress = plan ? '<span class="plan-status">'+icon('check',13)+'<span data-plan-summary="'+esc(issue.id)+'">'+esc(planSummary(plan))+'</span></span>' : '';
+  const watchBadge=planInfo?'<span class="watch-state" data-watch="'+esc(issue.id)+'">'+esc(pulse(issue))+'</span>':'';
   const statusNote=issue.offIndex?'<span class="check-source">Outside current index</span>':'';
   const updated=issue.updatedAt?'<span class="activity" title="'+esc(checkedTime(issue.updatedAt))+'">'+icon('clock',12)+'Updated '+esc(date)+'</span>':'';
-  return '<article class="issue-card">'+projectIcon(issue.category)+'<div class="row-info"><div class="row-meta"><strong>'+esc(issue.project||issue.repo)+'</strong><span aria-hidden="true">/</span><code>#'+issue.number+'</code></div><button type="button" class="issue-open" data-issue="'+esc(issue.id)+'">'+esc(issue.title)+'</button><div class="row-tags">'+(label?'<span class="issue-label'+labelClass+'">'+esc(label)+'</span>':'')+(issue.language?'<span><i class="language-dot" aria-hidden="true"></i>'+esc(issue.language)+'</span>':'')+updated+progress+statusNote+'</div></div><button class="bookmark-btn" data-save="'+esc(issue.id)+'" aria-pressed="'+saved+'" aria-label="'+(saved?'Remove from':'Save to')+' workbench: '+esc(issue.title)+'" title="'+(saved?'Remove from workbench':'Save to workbench')+'">'+icon('bookmark',18)+'</button></article>';
+  return '<article class="issue-card">'+projectIcon(issue.category)+'<div class="row-info"><div class="row-meta"><strong>'+esc(issue.project||issue.repo)+'</strong><span aria-hidden="true">/</span><code>#'+issue.number+'</code></div><button type="button" class="issue-open" data-issue="'+esc(issue.id)+'">'+esc(issue.title)+'</button><div class="row-tags">'+(label?'<span class="issue-label'+labelClass+'">'+esc(label)+'</span>':'')+(issue.language?'<span><i class="language-dot" aria-hidden="true"></i>'+esc(issue.language)+'</span>':'')+updated+progress+watchBadge+statusNote+'</div></div><button class="bookmark-btn" data-save="'+esc(issue.id)+'" aria-pressed="'+saved+'" aria-label="'+(saved?'Remove from':'Save to')+' workbench: '+esc(issue.title)+'" title="'+(saved?'Remove from workbench':'Save to workbench')+'">'+icon('bookmark',18)+'</button></article>';
 }
 function emptyState(ico,title,copy,control=''){
   return '<div class="empty-state">'+icon(ico,30)+'<h3>'+esc(title)+'</h3><p>'+esc(copy)+'</p>'+control+'</div>';
@@ -152,7 +157,7 @@ function renderFilters(){
 function renderResults(){
   const rows=select('#issue-rows');if(!rows)return;
   visibleIssues=new Map();
-  const results=filterIssues(board.issues,filters);
+  const results=filterIssues(board.issues.filter(i=>availableAt(i,board.asOf)),filters);
   const terms = [['query',filters.query],['category',filters.category],['language',filters.language],
     ['label',filters.label === 'starter' ? 'Beginner labels' : filters.label === 'help' ? 'Help wanted' : '']].filter(([,value])=>value);
   select('#active-filters').innerHTML=terms.map(([key,value])=>'<button type="button" class="filter-token" data-remove-filter="'+key+'" aria-label="Remove filter: '+esc(value)+'"><span>'+esc(value)+'</span>'+icon('close',13)+'</button>').join('');
@@ -192,7 +197,7 @@ function workbench(){
   const saved=readSaved();
   const indexed=new Map(board.issues.map(i=>[i.id.toLowerCase(),i]));
   const savedById=new Map(saved.map(item=>[item.id.toLowerCase(),item]));
-  const resolveItem=ref=>indexed.get(ref)||observedIssues.get(ref)||(savedById.has(ref)?{...savedById.get(ref),offIndex:true}:collectionIssue(ref,board.projects));
+  const resolveItem=ref=>indexed.get(ref)||observedIssues.get(ref)||(savedById.has(ref)?{...savedById.get(ref),offIndex:true}:(collectionIssue(ref,board.projects)||externalRef(ref)));
   const items=page==='collection'?sharedRefs.map(resolveItem).filter(Boolean):saved.map(item=>resolveItem(item.id.toLowerCase()));
   const known=new Set(items.map(i=>i.id.toLowerCase()));
   const missing=page==='collection'?sharedRefs.filter(id=>!known.has(id)):[];
@@ -205,22 +210,39 @@ function workbench(){
   main.innerHTML='<div class="shell info-page"><header class="page-heading"><span class="eyebrow">'+(collection?'Public shortlist':'Personal shortlist')+'</span><h1>'+(collection?'Shared collection':'Your workbench')+'</h1><p>'+(collection?'Save these public issues to your workbench, where you can keep a private contribution plan for each one.':'Keep issues you’re considering and pick up your preparation where you left off. Saved work stays in this browser.')+'</p></header><div class="bench-tools">'+(collection?'<span id="collection-action" hidden></span>'+(items.length?button('session','Plan a session','clock'):''):'')+(saved.length&&!collection?button('session','Plan a patch session','clock','btn-dark')+button('share','Share shortlist','share'):'')+'<a class="btn" href="#explore">'+icon('compass',16)+'Explore issues</a></div>'+extra+tabs+'<div class="issue-list work-list">'+(listed.length?listed.map(i=>renderIssue(i,!collection)).join(''):items.length?emptyState('bookmark','No issues at this stage','Change an issue’s status in its contribution plan.'):missing.length?'':emptyState('bookmark',collection?'No valid issues in this link':'Your workbench is empty',collection?'Ask the sender to copy the collection link again.':'Bookmark an issue on the board. Open it here to keep a private note, prepare a question, and plan your first contribution.'))+'</div></div>';
   if(collection)syncCollectionAction(saved);
 }
+function syncWatch(){
+  if(page==='today' && !select('dialog[open]') && all('.lead-title[data-issue],.desk .issue-open').some(el=>{
+    const item=visibleIssues.get(el.dataset.issue.toLowerCase());return item && !availableAt(item,board.asOf);
+  }))daily();
+  for(const el of all('[data-watch]')){
+    const item=visibleIssues.get(el.dataset.watch.toLowerCase());
+    if(item)el.textContent=pulse(item);
+  }
+}
+function daily(){
+  visibleIssues=new Map();
+  main.innerHTML=dailyView({board,saved:readSaved(),renderIssue,register:i=>visibleIssues.set(i.id.toLowerCase(),i),feedLabel,loading,feedLimit});
+}
 function drawView(){
   setNav();
-  if(page==='explore') explore();
+  if(page==='today')daily();
+  else if(page==='discover')discoveryView(main,renderIssue,()=>visibleIssues.clear());
+  else if(page==='explore') explore();
   else if(page==='projects')projects();
   else if(page==='guide'){main.innerHTML=renderGuide();bindGuide(main);}
   else workbench();
+  if(page==='today'||page==='workbench')checkSaved(readSaved(),syncWatch);
 }
 function updateBoardView(){
   updateIndexExplanation();
   if(select('.cpd-dialog[open]')){pendingBoardRefresh=true;return;}
-  if(page==='explore'){renderFilters();renderResults();syncLabel();}
+  if(page==='today')daily();
+  else if(page==='explore'){renderFilters();renderResults();syncLabel();}
   else if(page==='projects')projects();
   else if(page==='collection'||page==='workbench')workbench();
 }
 async function refresh(force=false){
-  const token=++latestRequest;loading=true;loadError='';
+  lastAttempt=Date.now();const token=++latestRequest;loading=true;loadError='';
   if(!board.asOf) snapshotBoard().then(data=>{if(token===latestRequest&&!settled){board=data;updateBoardView();}}).catch(()=>{});
   try {
     const next=await onlineBoard(force);
@@ -241,11 +263,11 @@ function writeFilterUrl(){
   history.replaceState(null,'',location.pathname+location.search+hash);routeKey=hash;
 }
 function route(){
-  const hash=location.hash||'#explore';
+  const hash=location.hash||'#today';
   if(hash==='#main'){history.replaceState(null,'',location.pathname+location.search+'#explore');route();main.focus();return;}
   if(hash===routeKey)return;
   const [view,qs='']=hash.slice(1).split('?');
-  page=hash.startsWith('#collection=')?'collection':['projects','guide','workbench'].includes(view)?view:'explore';
+  page=hash.startsWith('#collection=')?'collection':['today','discover','projects','guide','workbench'].includes(view)?view:'explore';
   if(page==='explore'){
     const params=new URLSearchParams(qs);
     filters={...defaultFilters};
@@ -256,7 +278,7 @@ function route(){
   }
   if(page==='collection')sharedRefs=parseCollection(hash);
   limit=listSize;routeKey=hash;
-  document.title=({explore:'Open source for the public good',guide:'Field guide',projects:'Project directory',workbench:'Your workbench',collection:'Shared collection'})[page]+' — CommonPatch';
+  document.title=({today:'The Daily Patch',discover:'GitHub discovery',explore:'Open source for the public good',guide:'Field guide',projects:'Project directory',workbench:'Your workbench',collection:'Shared collection'})[page]+' — CommonPatch';
   drawView();window.scrollTo(0,0);
   if(page==='explore'&&qs)requestAnimationFrame(()=>select('#board')?.scrollIntoView());
   if(page!=='workbench')benchStage='';
@@ -310,7 +332,8 @@ function finishIssue(context) {
   const refresh = pendingBoardRefresh, sync = pendingWorkbenchSync;
   pendingBoardRefresh = false;
   pendingWorkbenchSync = false;
-  if (refresh) updateBoardView();
+  if (refresh && page==='discover')refreshDiscovery();
+  else if (refresh) updateBoardView();
   else if (sync) syncWorkbenchMembership();
   return focusTarget(context);
 }
@@ -319,6 +342,7 @@ function saveIssue(issue){
   try{
     const added = toggleSaved(issue);
     savedCount();
+    if(page==='today'){if(select('.cpd-dialog[open]'))pendingBoardRefresh=true;else daily();checkSaved(readSaved(),syncWatch);}
     patchBookmarks(issue, added);
     syncCollectionAction();
     syncWorkbenchMembership();
@@ -353,6 +377,20 @@ async function shareList(){
   select('#share-url',dlg).select();
 }
 async function command(name){
+  if(name==='feed-more'){const old=feedLimit;feedLimit+=6;daily();all('.desk .issue-open')[old]?.focus({preventScroll:true});}
+  if(name==='follow'){
+    const prefs=preferences();
+    const dlg=utilityDialog('Follow projects','<p>Choose which projects appear in your daily issue feed. An empty selection shows the whole catalog.</p><fieldset class="follow-list"><legend class="sr-only">Projects to follow</legend>'+board.projects.map(p=>'<label><input type="checkbox" name="follow" value="'+esc(p.repo.toLowerCase())+'" '+(prefs.following.includes(p.repo.toLowerCase())?'checked':'')+'>'+esc(p.name)+'</label>').join('')+'</fieldset>'+button('save-follows','Save projects','check','btn-dark'));
+    dlg.querySelector('input')?.focus();
+  }
+  if(['save-follows','review','reset-review'].includes(name)){
+    const dlg=select('#utility-dialog');
+    try{
+      const fields=name==='save-follows'?{following:all('input[name=follow]:checked',dlg).map(el=>el.value),reviewed:0}:{reviewed:name==='review'?Date.parse(board.asOf):0};
+      setPreferences(fields);feedLimit=5;dlg?.close();daily();
+      select('[data-action=follow]')?.focus({preventScroll:true});
+    }catch{toast('Browser storage could not save this preference.');}
+  }
   if(name==='browse'){select('#board-title')?.focus({preventScroll:true});select('#board')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}
   if(name==='filters'){utilityDialog('Filter opportunities','<div id="filter-dialog-body"></div>'+button('close','Show results','check','btn-dark'));renderFilters();}
   if(name==='close'){select('#utility-dialog')?.close();}
@@ -397,7 +435,12 @@ document.addEventListener('click',e=>{
     const focus = cardFocus(el);
     if(item)openIssue(item,{
       projects:board.projects,
-      onIssueRead:issue=>{
+      onIssueRead:(issue,data)=>{
+        if(data.source==='live' && data.cache!=='stale'){
+          const key=issue.id.toLowerCase();
+          checkedIssues.set(key,recordStatus(checkedIssues.get(key),issue,data.asOf));
+          if(!availableAt(issue,board.asOf)||page==='today'||page==='workbench')pendingBoardRefresh=true;
+        }
         if (!item.offIndex) return;
         refreshSavedTitle(issue);
         observedIssues.set(item.id.toLowerCase(), {...issue, offIndex:true});
@@ -413,7 +456,7 @@ document.addEventListener('click',e=>{
         try{return saveIssue(issue);}catch{return false;}
       },
       initialFocus:el,
-      source:item.offIndex?'saved':board.source,
+      source:item.offIndex?'saved':item.external?'live':board.source,
       asOf:item.offIndex?null:board.asOf,
       cache:item.offIndex?null:board.cache
     });
@@ -431,6 +474,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{if(e.target.dataset.filter)setFilter(e.target.dataset.filter,e.target.value);});
 window.addEventListener('hashchange',()=>{select('.cps-dialog[open]')?.close();select('#utility-dialog[open]')?.close();select('.cpd-dialog[open]')?.close();route();});
 window.addEventListener('storage',e=>{
+  if(page==='today' && (e.key===dailyKey || e.key==='commonpatch:saved:v1' || e.key===null))updateBoardView();
   if(e.key==='commonpatch:saved:v1'||e.key===null){
     savedCount();
     const savedIds = new Set(readSaved().map(issue => issue.id.toLowerCase()));
@@ -444,4 +488,13 @@ window.addEventListener('storage',e=>{
     for(const issue of visibleIssues.values())if(!id||issue.id.toLowerCase()===id)updatePlanSummary(issue,getIssuePlan(issue));
   }
 });
+function tick(){
+  if(document.hidden)return;
+  if(page==='discover')tickDiscovery();
+  if(!loading && Date.now()-lastAttempt>=300000)refresh();
+  if(page==='today'||page==='workbench')checkSaved(readSaved(),syncWatch);
+}
+document.addEventListener('visibilitychange',tick);
+window.addEventListener('online',()=>{if(!loading)refresh();});
+setInterval(tick,60000);
 route();refresh();

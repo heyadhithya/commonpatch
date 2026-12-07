@@ -11,7 +11,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const pathname = decodeURIComponent(url.pathname);
-    const route = pathname.match(/^\/api\/(board|issue)\/?$/);
+    const route = pathname.match(/^\/api\/(board|issue|discover)\/?$/);
     if (route) {
       req.query = Object.fromEntries(url.searchParams);
       res.status = code => {res.statusCode = code; return res;};

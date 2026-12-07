@@ -1,0 +1,45 @@
+import {esc,icon} from './icons.js';
+import {availableAt,evidence} from './daily.js';
+import {policyNames,policies} from './policies.js';
+let term='',policy='',page=1,request;
+let lastSearch=0,refreshActive;
+export function refreshDiscovery(){refreshActive?.();}
+export function tickDiscovery(){
+  if(Date.now()-lastSearch>=300000)refreshActive?.();
+}
+function githubSearch(){
+  const names=policies.filter(p=>p.kind===policy && p.repo.toLowerCase().includes(term.toLowerCase())).map(p=>'repo:'+p.repo);
+  const scope=term.includes('/')?'repo:'+term:names.length?names.join(' '):term;
+  const url=new URL('https://github.com/search');
+  url.search=new URLSearchParams({type:'issues',q:'is:issue is:open archived:false is:unlocked no:assignee label:"good first issue","help wanted" '+scope});
+  return '<a class="text-link" href="'+esc(url.href)+'" target="_blank" rel="noopener noreferrer">Browse GitHub’s issue search ↗</a>';
+}
+export function discoveryView(main, rows, clear) {
+  main.innerHTML=`<section class="shell desk discovery"><header class="edition"><div><h1>GitHub <em>discovery.</em></h1><p>Open, unassigned issues in established public repositories.</p></div></header>
+  <form class="discovery-form"><label>Project or topic<input name="q" type="search" maxlength="80" placeholder="e.g. maps or electron/electron" value="${esc(term)}"></label><label>AI contribution policy<select name="policy"><option value="">Any policy</option>${Object.entries(policyNames).map(([key,title])=>'<option value="'+key+'" '+(policy===key?'selected':'')+'>'+esc(title)+'</option>').join('')}</select></label><button class="btn btn-dark" type="submit">${icon('search',17)} Search GitHub</button></form>
+  <details class="criteria"><summary>How repositories are selected</summary><p>Public, non-fork, active repositories with at least 100 stars, a recognized license and a push in the past year. Topic search samples repositories with beginner issues, ordered by stars. An exact repository search also checks help-wanted labels. Checked policy filters cover projects with linked maintainer guidance.</p></details><div class="discover-results" aria-live="polite"></div></section>`;
+  const form=main.querySelector('form');
+  const results=main.querySelector('.discover-results');
+  async function search(background=false){
+    if(!results.isConnected)return;
+    lastSearch=Date.now();
+    request?.abort();const ctl=new AbortController();request=ctl;
+    if(!background)results.innerHTML='<p class="desk-empty">Checking repository activity and open issues…</p>';
+    try {
+      const r=await fetch('./api/discover?'+new URLSearchParams({q:term,policy,page}),{signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(18000)])});
+      const data=await r.json();
+      if(!r.ok)throw Error(r.status===400?data.error:'GitHub search is temporarily unavailable.');
+      if(ctl.signal.aborted||!results.isConnected)return;
+      clear();
+      const matches=data.issues.filter(i=>availableAt(i,data.asOf));
+      const resultRows=matches.map(i=>'<div class="discovered-issue">'+rows(i)+evidence(i)+'</div>').join('');
+      results.innerHTML='<header class="desk-heading"><div><h2>Issue matches</h2><p>'+matches.length+' in this sample · '+(data.source==='live'&&data.cache!=='stale'?'Checked':'Last recorded')+' '+esc(new Date(data.asOf).toLocaleString())+'</p></div></header>'+
+        (resultRows||'<p class="desk-empty">No matching opportunities in this sample. Try another project or policy.</p>')+
+        '<div class="desk-links">'+(page>1?'<button data-step="-1">← Previous repositories</button>':'')+(data.more?'<button data-step="1">Next repositories →</button>':'')+githubSearch()+'</div>';
+    }catch(e){if(!ctl.signal.aborted&&results.isConnected)results.innerHTML='<p class="desk-empty">'+esc(e.name==='TimeoutError'?'GitHub took too long to respond.':e.message)+' <button class="text-link" data-retry>Retry search</button></p>'+githubSearch();}
+  }
+  form.onsubmit=e=>{e.preventDefault();term=form.elements.q.value.trim();policy=form.elements.policy.value;page=1;search();};
+  results.onclick=e=>{const step=e.target.closest('[data-step]');if(step){page+=Number(step.dataset.step);search();}else if(e.target.closest('[data-retry]'))search();};
+  refreshActive=()=>search(true);
+  search();
+}

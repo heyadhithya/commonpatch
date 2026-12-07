@@ -31,12 +31,14 @@ npm test
 
 ## How it works
 
-The frontend uses native ES modules, semantic HTML, native dialogs, and CSS. Two Node.js serverless endpoints mediate access to GitHub. They share an allowlisted project registry, deadlines, in-flight request deduplication, cache rules, and anonymous API rate-limit handling.
+The frontend uses native ES modules, semantic HTML, native dialogs, and CSS. Three Node.js serverless endpoints mediate anonymous, read-only GitHub access with deadlines, in-flight request deduplication, caching, and rate-limit handling. The opportunity board uses a curated registry. Discovery checks public repository metadata.
 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/board` | Retrieves and deduplicates open, unlocked, unassigned issues carrying a supported maintainer label. Returns project metadata, a check time, and explicit freshness/partial-result status. |
 | `GET /api/issue?repo=owner/name&number=N` | Reads an allowlisted issue, including current state, description, and bounded timeline context when available. |
+| `GET /api/discover?q=topic&policy=allowed` | Samples qualifying public repositories and returns open opportunities with repository evidence. |
+| `GET /api/issue?repo=owner/name&number=N&scope=github` | Reads a public issue outside the catalog. Add `mode=status` to skip the timeline when watching for status changes. |
 | `public/data/board.json` | A dated, manually checked fallback for slow or unavailable upstream requests. |
 | `public/data/projects.json` | Public project descriptions, official contribution guides, project languages, and explicit invitation labels. |
 
@@ -51,3 +53,11 @@ Bookmarks, notes, progress, and checklists stay in this browser profile. Clearin
 Suggest a public-interest project using the repository’s **Suggest a project** issue form, or submit a change to the catalog. Read [how the board is curated](CURATION.md) and [the product and interaction brief](DESIGN.md).
 
 CommonPatch is an independent community project by Adithya S. The MIT license applies to the CommonPatch code and original artwork. The bundled DM Sans and Instrument Serif fonts use the SIL Open Font License (see `public/fonts/`). Upstream project names, issue text, and materials remain with their respective owners.
+
+## Daily desk and GitHub discovery
+
+Open [The Daily Patch on Hit My Target](https://hitmytarget.app/commonpatch). Follow catalog projects and mark the feed reviewed to see later updates. The active tab checks the index and discovery about every five minutes. The watch list periodically checks saved issues individually for closure, reopening, locking and assignment, including issues that have left the search index. Preferences and notes stay on the origin where they were created.
+
+GitHub discovery searches public repositories by topic or exact repository name. The sample requires 100 stars, recent pushes, a recognized license and a non-archived, non-fork repository. Results must have an invitation label and be open, unlocked and unassigned at the time of the search. The detail drawer reads GitHub again when opened. Repository signals help with selection and cannot guarantee project safety or maintainer responsiveness.
+
+AI policy filters use a small collection of project-authored sources. Follow the linked policy for permitted uses, disclosure requirements and exceptions. Other repositories show an unverified policy. All upstream API requests use public GitHub endpoints, with bounded requests and cache times.

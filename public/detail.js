@@ -1,3 +1,5 @@
+import { policyFor, policyNames } from './policies.js';
+
 const checklist = [
   'Read the project’s contributing guidelines',
   'Check the issue discussion and assignment',
@@ -484,7 +486,12 @@ export async function openIssue(issue, options = {}) {
   jumps.setAttribute('aria-label', 'Issue detail shortcuts');
   jumps.append(button('Read issue', 'book', () => jump(description), 'cpd-jump'), button('My plan', 'check', () => jump(prep), 'cpd-jump'));
   bar.insertBefore(jumps, close);
-  body.append(header, decision, activityRegion, description, prep, draftSection, signals);
+  const policy = policyFor(issue.repo);
+  const rules = element('section','cpd-section');
+  rules.append(element('h3','',policyNames[policy.kind]),element('p','cpd-muted',policy.detail),external('Project guidance',policy.url,'book'));
+  body.append(header, decision, rules, activityRegion, description, prep);
+  if (policy.kind !== 'prohibited') body.append(draftSection);
+  body.append(signals);
   panel.append(bar, body); dialog.append(panel); document.body.append(dialog);
 
   let saved = typeof options.isSaved === 'function' ? !!options.isSaved(issue) : !!options.isSaved;
@@ -544,6 +551,7 @@ export async function openIssue(issue, options = {}) {
       const base = new URL(options.apiBase || './api/', document.baseURI);
       if (!base.pathname.endsWith('/')) base.pathname += '/';
       const endpoint = new URL('issue', base);
+      if (issue.external) endpoint.searchParams.set('scope','github');
       endpoint.searchParams.set('repo', issue.repo); endpoint.searchParams.set('number', String(Number(issue.number)));
       const response = await fetch(endpoint, { signal: controller.signal, headers: {Accept:'application/json'} });
       if (!response.ok) throw new Error();
@@ -552,7 +560,7 @@ export async function openIssue(issue, options = {}) {
       if (typeof data.issue?.repo !== 'string' || data.issue.repo.toLowerCase() !== issue.repo.toLowerCase() || Number(data.issue.number) !== Number(issue.number)) throw new Error();
       activeIssue = { ...issue, ...data.issue };
       updateHeader(data);
-      options.onIssueRead?.(activeIssue);
+      options.onIssueRead?.(activeIssue,data);
       renderBody(descriptionText, activeIssue.body);
     } catch {
       if (retired || currentRequest !== controller) return;
