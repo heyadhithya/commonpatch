@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {toggleSaved,saveCollection,readSaved,filterIssues,collectionLink,parseCollection} from '../public/store.js';
+import {toggleSaved,saveCollection,readSaved,filterIssues,collectionLink,collectionIssue,refreshSavedTitle,validRef,parseCollection} from '../public/store.js';
 
 function storage(){const data=new Map();return {getItem:key=>data.get(key)??null,setItem:(key,val)=>data.set(key,val)};}
 const sample={id:'abc/test#12',repo:'abc/test',number:12,title:'Add accessible map controls',updatedAt:'2026-10-01',category:'Mapping',project:'Atlas',language:'TypeScript',labels:['good first issue'],comments:1};
@@ -96,4 +96,37 @@ test('bulk-saved entries include public metadata only',()=>{
   saveCollection([{...sample,note:'secret note',approach:'private plan',body:'original body',checks:[true]}],local);
   const raw=local.getItem('commonpatch:saved:v1');
   for(const privateData of ['secret note','private plan','original body','checks'])assert.ok(!raw.includes(privateData));
+});
+
+test('pasted GitHub links and issue references match the exact indexed issue', () => {
+  const more = {...sample, id:'abc/test#123', number:123};
+  for (const query of ['ABC/Test#12','https://github.com/abc/Test/issues/12#issuecomment-23']) {
+    assert.deepEqual(filterIssues([more,sample], {query}), [sample]);
+  }
+  const welcome = {...sample, labels:['help welcome']};
+  assert.deepEqual(filterIssues([welcome], {label:'help'}), [welcome]);
+});
+
+test('off-index references resolve only against the catalog without asserting issue status', () => {
+  const catalog = [{repo:'Abc/Test', name:'Atlas', category:'Mapping', language:'JavaScript'}];
+  const item = collectionIssue('abc/test#12', catalog);
+  assert.equal(item.id,'Abc/Test#12');
+  assert.equal(item.offIndex,true);
+  assert.equal(item.state,undefined);
+  assert.equal(item.assigneeCount,undefined);
+  assert.equal(collectionIssue('other/repo#12', catalog),null);
+  for (const ref of ['abc/..#1','abc/.#1','abc/test#0']) assert.equal(validRef(ref),false);
+});
+
+test('detail lookup refreshes a bookmarked title without creating or reordering bookmarks', () => {
+  const local = storage();
+  refreshSavedTitle(sample, local);
+  assert.deepEqual(readSaved(local), []);
+  toggleSaved(sample, local);
+  toggleSaved({...sample, id:'abc/test#13', number:13}, local);
+  refreshSavedTitle({...sample, title:'Resolved issue title', note:'private'}, local);
+  const saved = readSaved(local);
+  assert.deepEqual(saved.map(item=>item.number), [13,12]);
+  assert.equal(saved[1].title,'Resolved issue title');
+  assert.ok(!local.getItem('commonpatch:saved:v1').includes('private'));
 });

@@ -79,3 +79,4 @@
   .cps-preview { padding: 15px; }
   .cps-head h2 { font-size: 1.55rem; }
 }
+.cps-head h2 { font:400 clamp(2rem,4vw,2.9rem)/1.08 var(--serif); letter-spacing:-.03em; }

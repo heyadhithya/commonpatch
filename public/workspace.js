@@ -1,6 +1,6 @@
 import {categories, icon, esc} from './icons.js';
-import {snapshotBoard, onlineBoard, readSaved, toggleSaved, saveCollection, isSaved, filterIssues, starter, parseCollection, collectionLink} from './store.js';
-import {openIssue, getIssuePlan} from './detail.js';
+import {snapshotBoard, onlineBoard, readSaved, refreshSavedTitle, toggleSaved, saveCollection, isSaved, filterIssues, starter, collectionIssue, parseCollection, collectionLink} from './store.js';
+import {openIssue, getIssuePlan, stages} from './detail.js';
 import {openSession} from './session.js';
 import {describeIndex} from './index-status.js';
 import {renderGuide, bindGuide} from './guide.js';
@@ -13,6 +13,7 @@ const listSize = 10;
 let filters = {...defaultFilters};
 let page = 'explore';
 let limit = listSize;
+let benchStage = '';
 let board = {issues:[],projects:[],source:'snapshot',asOf:null};
 let settled = false;
 let loading = true;
@@ -21,6 +22,7 @@ let latestRequest = 0;
 let routeKey = null;
 let toastTimer;
 let visibleIssues = new Map();
+const observedIssues = new Map();
 let sharedRefs = [];
 let dialogTrigger = null;
 let pendingBoardRefresh = false;
@@ -78,7 +80,7 @@ function projectIcon(cat,size=23){
   return '<span class="project-ico tone-'+def.tone+'">'+icon(def.icon,size)+'</span>';
 }
 function planSummary(plan) {
-  return plan.checks.filter(Boolean).length + '/3 prepared' + (plan.note ? ' · Private note' : '');
+  return stages[plan.stage] + ' · ' + plan.checks.filter(Boolean).length + '/3 prepared' + (plan.note ? ' · Private note' : '');
 }
 
 function renderIssue(issue, planInfo=false) {
@@ -89,8 +91,9 @@ function renderIssue(issue, planInfo=false) {
   const date=age(issue.updatedAt);
   const plan = planInfo ? getIssuePlan(issue) : null;
   const progress = plan ? '<span class="plan-status">'+icon('check',13)+'<span data-plan-summary="'+esc(issue.id)+'">'+esc(planSummary(plan))+'</span></span>' : '';
-  const statusNote=issue.offIndex?'<span class="check-source">Recheck on GitHub</span>':'';
-  return '<article class="issue-card">'+projectIcon(issue.category)+'<div class="row-info"><div class="row-meta"><strong>'+esc(issue.project||issue.repo)+'</strong><span aria-hidden="true">/</span><code>#'+issue.number+'</code></div><button type="button" class="issue-open" data-issue="'+esc(issue.id)+'">'+esc(issue.title)+'</button><div class="row-tags">'+(label?'<span class="issue-label'+labelClass+'">'+esc(label)+'</span>':'')+(issue.language?'<span><i class="language-dot" aria-hidden="true"></i>'+esc(issue.language)+'</span>':'')+'<span class="activity" title="'+esc(checkedTime(issue.updatedAt))+'">'+icon('clock',12)+'Updated '+esc(date)+'</span>'+progress+statusNote+'</div></div><button class="bookmark-btn" data-save="'+esc(issue.id)+'" aria-pressed="'+saved+'" aria-label="'+(saved?'Remove from':'Save to')+' workbench: '+esc(issue.title)+'" title="'+(saved?'Remove from workbench':'Save to workbench')+'">'+icon('bookmark',18)+'</button></article>';
+  const statusNote=issue.offIndex?'<span class="check-source">Outside current index</span>':'';
+  const updated=issue.updatedAt?'<span class="activity" title="'+esc(checkedTime(issue.updatedAt))+'">'+icon('clock',12)+'Updated '+esc(date)+'</span>':'';
+  return '<article class="issue-card">'+projectIcon(issue.category)+'<div class="row-info"><div class="row-meta"><strong>'+esc(issue.project||issue.repo)+'</strong><span aria-hidden="true">/</span><code>#'+issue.number+'</code></div><button type="button" class="issue-open" data-issue="'+esc(issue.id)+'">'+esc(issue.title)+'</button><div class="row-tags">'+(label?'<span class="issue-label'+labelClass+'">'+esc(label)+'</span>':'')+(issue.language?'<span><i class="language-dot" aria-hidden="true"></i>'+esc(issue.language)+'</span>':'')+updated+progress+statusNote+'</div></div><button class="bookmark-btn" data-save="'+esc(issue.id)+'" aria-pressed="'+saved+'" aria-label="'+(saved?'Remove from':'Save to')+' workbench: '+esc(issue.title)+'" title="'+(saved?'Remove from workbench':'Save to workbench')+'">'+icon('bookmark',18)+'</button></article>';
 }
 function emptyState(ico,title,copy,control=''){
   return '<div class="empty-state">'+icon(ico,30)+'<h3>'+esc(title)+'</h3><p>'+esc(copy)+'</p>'+control+'</div>';
@@ -111,14 +114,31 @@ function filterPanel(){
 }
 function hasFilter(){return Boolean(filters.query||filters.category||filters.language||filters.label||filters.sort!=='mix');}
 function hero(){
-  return '<section class="hero"><div class="shell hero-inner"><div class="hero-copy"><span class="eyebrow">Public-interest open source</span><h1>Open source for<br><em>the public good.</em></h1><p>Find a place to contribute to the tools communities rely on, from accessible software to open maps.</p><div class="hero-actions">'+button('browse','Explore issues','compass','btn-lime')+'<a class="hero-guide" href="#guide">How it works</a></div></div><div class="hero-art"><img src="./art/hero.svg" alt="An illustrated community map with two pins connected through a park, across a river, and into town." width="570" height="300"></div></div></section>';
+  return `<section class="atlas shell" aria-labelledby="atlas-title">
+    <div class="atlas-copy"><h1 id="atlas-title">Find your next<br><em>contribution.</em></h1>
+    <p>Explore open issues in the software behind public maps, climate data and accessible tools.</p>
+    <form class="atlas-search" role="search" id="board-search">
+      <label class="search-box">${icon('search',19)}<input type="search" id="issue-search" placeholder="Issue, project or GitHub link" aria-label="Search issues or projects" value="${esc(filters.query)}"></label>
+      <button type="submit" class="btn btn-dark">Search</button>
+    </form></div>
+    <div class="atlas-art"><img src="./art/hero.svg" alt="" width="570" height="300"></div>
+    </section>`;
+
 }
 function indexStrip(){
   const stat=(ic,id,label)=>'<span class="index-stat">'+icon(ic,16)+'<strong id="'+id+'">–</strong>'+label+'</span>';
-  return '<div class="index-strip"><div class="shell index-inner">'+stat('issue','index-issues','unassigned issues')+stat('layers','index-projects','projects')+stat('map','index-causes','causes')+'<button type="button" class="feed-status" id="feed-status" data-action="index-status" title="About the issue index"></button></div></div>';
+  return '<div class="index-strip"><div class="shell index-inner">'+stat('issue','index-issues','indexed issues')+stat('layers','index-projects','projects')+stat('map','index-causes','causes')+'<button type="button" class="feed-status" id="feed-status" data-action="index-status" title="About the issue index"></button></div></div>';
 }
 function explore(){
-  main.innerHTML=hero()+indexStrip()+'<section class="shell board" id="board" aria-labelledby="board-title"><div class="board-titlebar"><div><h2 id="board-title" tabindex="-1">Opportunity board</h2><p>Open, unassigned issues from public-interest projects.</p></div><div class="board-tools"><label class="search-box">'+icon('search',17)+'<input type="search" id="issue-search" placeholder="Search issues or projects…" aria-label="Search issues or projects" value="'+esc(filters.query)+'"></label><button class="btn filters-btn" data-action="filters">'+icon('filter',16)+'Filters</button></div></div><div class="board-columns"><div id="desktop-filters"></div><div class="result-rail"><div class="results-toolbar"><span id="result-count" role="status"></span><label class="sort-control">'+icon('sort',15)+'<span class="sr-only">Sort issues</span><span class="select-shell"><select data-filter="sort">'+options([['mix','Mix of causes'],['active','Recently updated'],['new','Recently opened'],['discussion','Fewest comments']],filters.sort)+'</select>'+icon('chevron',13)+'</span></label></div><div id="issue-rows" class="issue-list"></div><div id="load-more" class="more-row"></div></div></div></section>';
+  main.innerHTML=hero()+indexStrip()+`<section class="shell board" id="board" aria-labelledby="board-title">
+    <div class="board-titlebar"><h2 id="board-title" tabindex="-1">Opportunity board</h2>
+    <button class="btn filters-btn" data-action="filters">${icon('filter',16)}Filters</button></div>
+    <div class="board-columns"><div id="desktop-filters"></div><div class="result-rail">
+    <div class="results-toolbar"><span id="result-count" role="status"></span><label class="sort-control">${icon('sort',15)}
+    <span class="sr-only">Sort issues</span><span class="select-shell"><select data-filter="sort">${options([['mix','Mix of causes'],['active','Recently updated'],['new','Recently opened'],['discussion','Fewest comments']],filters.sort)}</select>${icon('chevron',13)}</span></label></div>
+    <div id="active-filters"></div><div id="issue-rows" class="issue-list"></div><div id="load-more" class="more-row"></div>
+    </div></div></section>`;
+  select('#board-search').onsubmit=e=>{e.preventDefault();command('browse');};
   select('#issue-search').oninput=e=>{filters.query=e.target.value;limit=listSize;writeFilterUrl();renderResults();};
   renderFilters();renderResults();syncLabel();
 }
@@ -133,6 +153,9 @@ function renderResults(){
   const rows=select('#issue-rows');if(!rows)return;
   visibleIssues=new Map();
   const results=filterIssues(board.issues,filters);
+  const terms = [['query',filters.query],['category',filters.category],['language',filters.language],
+    ['label',filters.label === 'starter' ? 'Beginner labels' : filters.label === 'help' ? 'Help wanted' : '']].filter(([,value])=>value);
+  select('#active-filters').innerHTML=terms.map(([key,value])=>'<button type="button" class="filter-token" data-remove-filter="'+key+'" aria-label="Remove filter: '+esc(value)+'"><span>'+esc(value)+'</span>'+icon('close',13)+'</button>').join('');
   select('#result-count').innerHTML='<strong>'+results.length+'</strong> '+(results.length===1?'opportunity':'opportunities')+(filters.category?' in '+esc(filters.category):'');
   if(!results.length){
     const body=!board.asOf?(loading?'Loading the project index…':loadError||'Unable to retrieve the issue index.'):'Try another cause, language, or search term.';
@@ -169,13 +192,17 @@ function workbench(){
   const saved=readSaved();
   const indexed=new Map(board.issues.map(i=>[i.id.toLowerCase(),i]));
   const savedById=new Map(saved.map(item=>[item.id.toLowerCase(),item]));
-  const resolveItem=ref=>indexed.get(ref)||(savedById.has(ref)?{...savedById.get(ref),offIndex:true}:null);
+  const resolveItem=ref=>indexed.get(ref)||observedIssues.get(ref)||(savedById.has(ref)?{...savedById.get(ref),offIndex:true}:collectionIssue(ref,board.projects));
   const items=page==='collection'?sharedRefs.map(resolveItem).filter(Boolean):saved.map(item=>resolveItem(item.id.toLowerCase()));
   const known=new Set(items.map(i=>i.id.toLowerCase()));
   const missing=page==='collection'?sharedRefs.filter(id=>!known.has(id)):[];
   const collection=page==='collection';
-  const extra=missing.length?'<div class="collection-note">'+missing.length+' '+(missing.length===1?'issue is':'issues are')+' outside the current index. Check the original on GitHub.<ul>'+missing.map(id=>{const [repo,num]=id.split('#');return '<li><a class="text-link" href="https://github.com/'+esc(repo)+'/issues/'+num+'" target="_blank" rel="noopener noreferrer">'+esc(id)+' ↗</a></li>';}).join('')+'</ul></div>':'';
-  main.innerHTML='<div class="shell info-page"><header class="page-heading"><span class="eyebrow">'+(collection?'Public shortlist':'Personal shortlist')+'</span><h1>'+(collection?'Shared collection':'Your workbench')+'</h1><p>'+(collection?'Save these public issues to your workbench, where you can keep a private contribution plan for each one.':'Keep issues you’re considering and pick up your preparation where you left off. Saved work stays in this browser.')+'</p></header><div class="bench-tools">'+(collection?'<span id="collection-action" hidden></span>':'')+(saved.length&&!collection?button('session','Plan a patch session','clock','btn-dark')+button('share','Share shortlist','share'):'')+'<a class="btn" href="#explore">'+icon('compass',16)+'Explore issues</a></div>'+extra+'<div class="issue-list work-list">'+(items.length?items.map(i=>renderIssue(i,!collection)).join(''):missing.length?'':emptyState('bookmark',collection?'No valid issues in this link':'Your workbench is empty',collection?'Ask the sender to copy the collection link again.':'Bookmark an issue on the board. Open it here to keep a private note, prepare a question, and plan your first contribution.'))+'</div></div>';
+  const listed=collection || !benchStage ? items : items.filter(item=>getIssuePlan(item).stage===benchStage);
+  const tabs=!collection && saved.length ? '<div class="stage-tabs" role="group" aria-label="Filter saved issues by progress">'+
+    Object.entries({'':'All saved',...stages}).map(([key,label])=>'<button data-stage="'+key+'" aria-pressed="'+(key===benchStage)+'">'+label+'</button>').join('')+'</div>' : '';
+  const awaitingCatalog = collection && missing.length && loading && !board.asOf;
+  const extra=awaitingCatalog?'<p class="collection-note" role="status">Loading the project catalog…</p>':missing.length?'<div class="collection-note">'+missing.length+' '+(missing.length===1?'issue is':'issues are')+' outside the current catalog. Check the original on GitHub.<ul>'+missing.map(id=>{const [repo,num]=id.split('#');return '<li><a class="text-link" href="https://github.com/'+esc(repo)+'/issues/'+num+'" target="_blank" rel="noopener noreferrer">'+esc(id)+' ↗</a></li>';}).join('')+'</ul></div>':'';
+  main.innerHTML='<div class="shell info-page"><header class="page-heading"><span class="eyebrow">'+(collection?'Public shortlist':'Personal shortlist')+'</span><h1>'+(collection?'Shared collection':'Your workbench')+'</h1><p>'+(collection?'Save these public issues to your workbench, where you can keep a private contribution plan for each one.':'Keep issues you’re considering and pick up your preparation where you left off. Saved work stays in this browser.')+'</p></header><div class="bench-tools">'+(collection?'<span id="collection-action" hidden></span>'+(items.length?button('session','Plan a session','clock'):''):'')+(saved.length&&!collection?button('session','Plan a patch session','clock','btn-dark')+button('share','Share shortlist','share'):'')+'<a class="btn" href="#explore">'+icon('compass',16)+'Explore issues</a></div>'+extra+tabs+'<div class="issue-list work-list">'+(listed.length?listed.map(i=>renderIssue(i,!collection)).join(''):items.length?emptyState('bookmark','No issues at this stage','Change an issue’s status in its contribution plan.'):missing.length?'':emptyState('bookmark',collection?'No valid issues in this link':'Your workbench is empty',collection?'Ask the sender to copy the collection link again.':'Bookmark an issue on the board. Open it here to keep a private note, prepare a question, and plan your first contribution.'))+'</div></div>';
   if(collection)syncCollectionAction(saved);
 }
 function drawView(){
@@ -232,6 +259,7 @@ function route(){
   document.title=({explore:'Open source for the public good',guide:'Field guide',projects:'Project directory',workbench:'Your workbench',collection:'Shared collection'})[page]+' — CommonPatch';
   drawView();window.scrollTo(0,0);
   if(page==='explore'&&qs)requestAnimationFrame(()=>select('#board')?.scrollIntoView());
+  if(page!=='workbench')benchStage='';
 }
 function patchBookmarks(issue, saved) {
   const id = issue.id.toLowerCase();
@@ -245,6 +273,7 @@ function patchBookmarks(issue, saved) {
 
 function updatePlanSummary(issue, plan) {
   if (page !== 'workbench') return;
+  if (benchStage && plan.stage !== benchStage) pendingWorkbenchSync = true;
   const summary = all('[data-plan-summary]', main).find(node => node.dataset.planSummary.toLowerCase() === issue.id.toLowerCase());
   const text = planSummary(plan);
   if (summary && summary.textContent !== text) summary.textContent = text;
@@ -269,7 +298,7 @@ function focusTarget(context) {
 function syncWorkbenchMembership() {
   if (page !== 'workbench') return;
   if (select('.cpd-dialog[open]')) { pendingWorkbenchSync = true; return; }
-  const saved = readSaved();
+  const saved = readSaved().filter(item => !benchStage || getIssuePlan(item).stage === benchStage);
   const shown = all('.work-list [data-issue]', main);
   if (shown.length === saved.length && shown.every((node, i) => node.dataset.issue.toLowerCase() === saved[i].id.toLowerCase())) return;
   const focus = cardFocus(document.activeElement);
@@ -340,7 +369,7 @@ async function command(name){
     } catch(error){toast(error.message);}
   }
   if(name==='share')await shareList();
-  if(name==='session')openSession(readSaved(),{makeLink:ids=>collectionLink(ids)});
+  if(name==='session')openSession(page==='collection' ? [...visibleIssues.values()] : readSaved(),{makeLink:ids=>collectionLink(ids)});
   if(name==='copy-link'){
     const input=select('#share-url');
     try{await navigator.clipboard.writeText(input.value);select('#share-state').textContent='Collection link copied.';}
@@ -368,13 +397,19 @@ document.addEventListener('click',e=>{
     const focus = cardFocus(el);
     if(item)openIssue(item,{
       projects:board.projects,
+      onIssueRead:issue=>{
+        if (!item.offIndex) return;
+        refreshSavedTitle(issue);
+        observedIssues.set(item.id.toLowerCase(), {...issue, offIndex:true});
+        pendingBoardRefresh = true;
+      },
       onClose:()=>finishIssue(focus),
       isSaved:item=>isSaved(typeof item==='string'?item:item.id),
       toggleSaved:saveIssue,
       onPlanChange:(issue,plan)=>{
         updatePlanSummary(issue,plan);
         if(isSaved(issue.id))return true;
-        if(!plan.note && !plan.approach && !plan.checks.some(Boolean))return false;
+        if(plan.stage === 'preparing' && !plan.note && !plan.approach && !plan.checks.some(Boolean))return false;
         try{return saveIssue(issue);}catch{return false;}
       },
       initialFocus:el,
@@ -383,12 +418,18 @@ document.addEventListener('click',e=>{
       cache:item.offIndex?null:board.cache
     });
   }else if(d.save){const issue=visibleIssues.get(d.save.toLowerCase());if(issue)try{saveIssue(issue);}catch{}}
+  else if(d.stage!==undefined){benchStage=d.stage;workbench();select('[data-stage="'+CSS.escape(benchStage)+'"]')?.focus({preventScroll:true});}
+  else if(d.removeFilter){
+    if(d.removeFilter==='query')select('#issue-search').value='';
+    setFilter(d.removeFilter,'');
+    select('#board-title')?.focus({preventScroll:true});
+  }
   else if(d.category!==undefined)setFilter('category',d.category);
   else if(d.project){location.hash='explore?query='+encodeURIComponent(d.project);}
   else if(d.action)command(d.action);
 });
 document.addEventListener('change',e=>{if(e.target.dataset.filter)setFilter(e.target.dataset.filter,e.target.value);});
-window.addEventListener('hashchange',()=>{select('#utility-dialog[open]')?.close();select('.cpd-dialog[open]')?.close();route();});
+window.addEventListener('hashchange',()=>{select('.cps-dialog[open]')?.close();select('#utility-dialog[open]')?.close();select('.cpd-dialog[open]')?.close();route();});
 window.addEventListener('storage',e=>{
   if(e.key==='commonpatch:saved:v1'||e.key===null){
     savedCount();
@@ -397,6 +438,7 @@ window.addEventListener('storage',e=>{
     syncCollectionAction();
     syncWorkbenchMembership();
   }
+  if(page==='workbench'&&benchStage)syncWorkbenchMembership();
   if(page==='workbench'&&(e.key===null||e.key?.startsWith('commonpatch-plan-v1:'))){
     const id=e.key?.slice('commonpatch-plan-v1:'.length);
     for(const issue of visibleIssues.values())if(!id||issue.id.toLowerCase()===id)updatePlanSummary(issue,getIssuePlan(issue));

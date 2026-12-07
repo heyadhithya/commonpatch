@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activityView, availabilityBadges, externalUrl, firstComment, getIssuePlan, issueLink, markdownBlocks, normalizePlan, planStorageKey } from '../public/detail.js';
+import { activityView, availabilityBadges, externalUrl, firstComment, getIssuePlan, issueLink, markdownBlocks, nextStep, normalizePlan, planStorageKey } from '../public/detail.js';
 
 const issue = { repo: 'pandas-dev/pandas', number: 34, state: 'open', assigneeCount: 0 };
 
@@ -29,7 +29,7 @@ test('private notes and explicitly shareable approach are separately bounded', (
   const comment = firstComment(issue, plan.approach);
   assert.ok(!comment.includes('xxx'));
   assert.ok(comment.includes(plan.approach));
-  assert.deepEqual(normalizePlan(null), { checks: [false, false, false], note: '', approach: '' });
+  assert.deepEqual(normalizePlan(null), { stage: 'preparing', checks: [false, false, false], note: '', approach: '' });
 });
 
 test('comment draft respects issue activity and user supplied approach', () => {
@@ -117,4 +117,25 @@ test('workbench can look up saved plan progress by issue ref or object', t => {
   assert.deepEqual(getIssuePlan('invalid'),normalizePlan());
   records.set(planStorageKey(issue), 'corrupt');
   assert.deepEqual(getIssuePlan(issue),normalizePlan());
+});
+
+test('contribution progress preserves legacy plans and rejects unknown stages', () => {
+  assert.equal(normalizePlan({note: 'draft'}).stage, 'preparing');
+  assert.equal(normalizePlan({stage: 'constructor'}).stage, 'preparing');
+  for (const stage of ['preparing', 'working', 'contributed']) assert.equal(normalizePlan({stage}).stage, stage);
+});
+
+test('next step reflects freshness, assignment and bounded timeline evidence', () => {
+  const live = {source: 'live'};
+  const checked = {status: 'checked', pulls: []};
+  const advice = (item, data=live, view=checked) => nextStep(item, data, view)[0];
+  assert.equal(advice({state:'closed'}, {...live, cache:'stale'}), 'Verify the current status');
+  assert.equal(advice({}, {source:'snapshot'}), 'Verify the current status');
+  assert.equal(advice({state:'closed'}), 'Choose another issue');
+  assert.equal(advice({locked:true}), 'Discussion is locked');
+  assert.equal(advice({assigneeCount:1}), 'Coordinate with the assignee');
+  assert.equal(advice({}, live, {...checked, pulls:[{state:'open'}]}), 'Review the linked work');
+  assert.equal(advice({}, live, {...checked, hasMore:true}), 'Check the full discussion');
+  assert.equal(advice({}, live, {...checked, status:'unavailable'}), 'Check the full discussion');
+  assert.equal(advice({}), 'Read the discussion before starting');
 });

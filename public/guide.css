@@ -96,3 +96,4 @@
   .cp-guide .fg-jump { gap: 5px; font-size: .85rem; }
   .cp-guide .fg-steps li { gap: 10px; }
 }
+.cp-guide .fg-intro h1 { font:400 clamp(2.8rem,5vw,4.2rem)/1 var(--serif); letter-spacing:-.035em; }

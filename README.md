@@ -8,10 +8,10 @@ A contribution desk for people who want to work on public-interest open source. 
 
 ## Try it
 
-1. Browse the **Opportunity board** by cause, repository language, or maintainer label. Search matches issue titles, project names, repositories, and labels. A mix of causes is shown by default.
+1. Browse the **Opportunity board** by cause, repository language, or maintainer label. Search matches issue titles, project names, repositories, and labels. Paste a GitHub issue URL or an `owner/repo#123` reference for an exact match in the index. A mix of causes is shown by default.
 2. Open an issue. Check its original GitHub discussion, assignment status, contributing guide, and linked pull requests before doing substantial work. Reading the bounded timeline helps identify work already underway.
-3. Use the preparation checklist and write a private note. Save issues to the **Workbench**. Copy a first-comment draft and decide what to post yourself.
-4. Share a shortlist or build a **patch session**. A facilitator can download a calendar file and a Markdown handout. Only public issue references go into a collection link.
+3. Use the preparation checklist and write a private note. Editing a plan saves the issue to your **Workbench**, where you can filter by Preparing, In progress, or Contributed. Copy a first-comment draft and decide what to post yourself.
+4. Share a shortlist or build a **patch session**. A facilitator can download a calendar file and a Markdown handout. Only public issue references go into a collection link. Recipients can plan a session directly from it, including catalog issues that have left the index.
 
 **For a club session:** [Open the three-issue practice shortlist](https://commonpatch.vercel.app/#collection=ckan%2Fckan%239660%2Copenstreetmap%2Fid%238362%2Celectricitymaps%2Felectricitymaps-contrib%232912). Compare the linked work and contribution guides for CKAN, iD and Electricity Maps, then build an agenda from the issues your group chooses.
 
@@ -44,10 +44,10 @@ The public board uses a bounded search window. Counts describe the indexed resul
 
 ## Privacy
 
-Bookmarks, notes, and checklists stay in this browser profile. Clearing site storage removes them. A collection URL contains public issue references. The app does not send comments, publish notes, invite participants, or request access to a GitHub account. Calendar and Markdown files are created on the device.
+Bookmarks, notes, progress, and checklists stay in this browser profile. Clearing site storage removes them. A collection URL contains public issue references. The app does not send comments, publish notes, invite participants, or request access to a GitHub account. Calendar and Markdown files are created on the device.
 
 ## Community
 
 Suggest a public-interest project using the repository’s **Suggest a project** issue form, or submit a change to the catalog. Read [how the board is curated](CURATION.md) and [the product and interaction brief](DESIGN.md).
 
-CommonPatch is an independent community project by Adithya S. The MIT license applies to the CommonPatch code and original artwork. Upstream project names, issue text, and materials remain with their respective owners.
+CommonPatch is an independent community project by Adithya S. The MIT license applies to the CommonPatch code and original artwork. The bundled DM Sans and Instrument Serif fonts use the SIL Open Font License (see `public/fonts/`). Upstream project names, issue text, and materials remain with their respective owners.

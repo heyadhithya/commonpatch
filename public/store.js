@@ -1,7 +1,7 @@
 const savedKey = 'commonpatch:saved:v1';
 const maxSaved = 80;
 const maxShared = 20;
-const referencePattern = /^([\w.-]+\/[\w.-]+)#([1-9]\d{0,8})$/;
+const referencePattern = /^([a-z\d][a-z\d-]{0,38}\/(?!\.{1,2}#)[\w.-]{1,100})#([1-9]\d{0,8})$/i;
 
 export function validRef(id) {
   return typeof id === 'string' && id.length <= 150 && referencePattern.test(id);
@@ -12,7 +12,7 @@ function minimalIssue(raw) {
   const parts = raw.id.match(referencePattern);
   const number = Number(parts[2]);
   const repo = parts[1];
-  if (raw.repo?.toLowerCase() !== repo.toLowerCase() || Number(raw.number) !== number || !raw.title) return null;
+  if (typeof raw.repo !== 'string' || raw.repo.toLowerCase() !== repo.toLowerCase() || Number(raw.number) !== number || !raw.title) return null;
   const result = {id:raw.id, repo, number, url:'https://github.com/'+repo+'/issues/'+number};
   for (const key of ['title','category','project','language','createdAt','updatedAt']) result[key] = String(raw[key] || '').slice(0,1000);
   result.labels = (Array.isArray(raw.labels) ? raw.labels : []).filter(l => typeof l === 'string').slice(0,35);
@@ -33,6 +33,21 @@ export function readSaved(storage) {
       return true;
     }).slice(0,maxSaved);
   } catch {return [];}
+}
+
+// A detail lookup may resolve a placeholder after the shared list was saved.
+export function refreshSavedTitle(issue, storage) {
+  try {
+    storage ??= globalThis.localStorage;
+    const clean = minimalIssue(issue);
+    if (!clean) return;
+    const records = JSON.parse(storage.getItem(savedKey));
+    if (!Array.isArray(records)) return;
+    const saved = records.find(item => typeof item?.id === 'string' && item.id.toLowerCase() === clean.id.toLowerCase());
+    if (!saved || saved.title === clean.title) return;
+    saved.title = clean.title;
+    storage.setItem(savedKey, JSON.stringify(records));
+  } catch { /* The detail view remains available when storage is read-only. */ }
 }
 
 export function toggleSaved(issue,storage) {
@@ -90,6 +105,18 @@ export function parseCollection(hash) {
   } catch {return [];}
 }
 
+// Shared URLs outlive the search index. Catalog metadata is enough to reopen the
+// detail endpoint without treating the issue as currently open or unassigned.
+export function collectionIssue(ref, projects) {
+  if (!validRef(ref)) return null;
+  const [repo, issueNumber] = ref.split('#');
+  const project = projects.find(item => item.repo.toLowerCase() === repo.toLowerCase());
+  if (!project) return null;
+  return { id: project.repo + '#' + issueNumber, repo: project.repo, number: Number(issueNumber),
+    title: project.name + ' issue #' + issueNumber, project: project.name,
+    category: project.category, language: project.language, labels: [], offIndex: true };
+}
+
 export function collectionLink(ids, base=globalThis.location.href) {
   const list=[...new Set(ids.filter(validRef).map(ref=>ref.toLowerCase()))].slice(0,maxShared);
   const url=new URL(base); url.search=''; url.hash='collection='+encodeURIComponent(list.join(','));
@@ -101,13 +128,17 @@ export function starter(issue){
 }
 
 export function filterIssues(issues, {query='',category='',language='',label='',sort='mix'}={}) {
-  const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const input=query.trim().toLowerCase();
+  const githubIssue = input.match(/^https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d*)\/?(?:[?#].*)?$/);
+  const reference=githubIssue ? githubIssue[1]+'#'+githubIssue[2] : input;
+  const words=reference.split(/\s+/).filter(Boolean);
   const list=issues.filter(item=>{
+    if(validRef(reference) && item.id.toLowerCase()!==reference) return false;
     if(category && item.category!==category) return false;
     if(language && item.language!==language) return false;
     if(label==='starter'&&!starter(item))return false;
-    if(label==='help'&&!item.labels.some(l=>l.toLowerCase()==='help wanted'))return false;
-    const hay=[item.title,item.repo,item.project,item.category,item.language,...item.labels,'#'+item.number].join(' ').toLowerCase();
+    if(label==='help'&&!item.labels.some(l=>/^(help wanted|help welcome)$/i.test(l)))return false;
+    const hay=[item.id,item.title,item.repo,item.project,item.category,item.language,...item.labels,'#'+item.number].join(' ').toLowerCase();
     return words.every(word=>hay.includes(word));
   });
   list.sort((a,b)=>{

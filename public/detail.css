@@ -187,3 +187,8 @@ body:has(.cpd-dialog[open]) { overflow: hidden; }
 }
 
 .cpd-section h3:focus-visible { outline: 2px solid #bb491e; outline-offset: 2px; }
+.cpd-heading h2 { font-family:var(--serif); font-weight:400; font-size:clamp(2.25rem,4vw,3rem); line-height:1.05; }
+.cpd-decision { background:#e7efd9; color:#213e30; border:1px solid #c5d4b8; padding:14px 17px; border-radius:8px; }
+.cpd-decision h3 { margin:0 0 4px; font-size:1rem; }
+.cpd-decision p { margin:0; font-size:.92rem; }
+.cpd-field select { width:100%; min-height:44px; padding:8px 12px; background:white; border:1px solid var(--cpd-line); border-radius:6px; font:inherit; color:inherit; }

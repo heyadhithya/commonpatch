@@ -16,8 +16,11 @@ export function planStorageKey(issue) {
   return 'commonpatch-plan-v1:' + issue.repo.toLowerCase() + '#' + Number(issue.number);
 }
 
+export const stages = { preparing: 'Preparing', working: 'In progress', contributed: 'Contributed' };
+
 export function normalizePlan(input = {}) {
   return {
+    stage: Object.hasOwn(stages, input?.stage) ? input.stage : 'preparing',
     checks: checklist.map((_, i) => input?.checks?.[i] === true),
     note: typeof input?.note === 'string' ? input.note.slice(0, noteLimit) : '',
     approach: typeof input?.approach === 'string' ? input.approach.slice(0, approachLimit) : ''
@@ -268,6 +271,18 @@ export function availabilityBadges(issue, source) {
   return labels;
 }
 
+export function nextStep(issue, response, view, loading) {
+  if (loading) return ['Checking issue activity', 'Looking up the issue and its public timeline.'];
+  if (response.source !== 'live' || response.cache === 'stale')
+    return ['Verify the current status', 'Open the original issue to check its status, assignee and recent discussion.'];
+  if (issue.state === 'closed') return ['Choose another issue', 'This issue is closed. Read the outcome or return to the board for another opportunity.'];
+  if (issue.locked) return ['Discussion is locked', 'Check the project’s contribution guide for the right place to ask about follow-up work.'];
+  if (issue.assigneeCount > 0) return ['Coordinate with the assignee', 'Someone is assigned. Check their progress before preparing a change.'];
+  if (view.pulls.some(pr => pr.state === 'open')) return ['Review the linked work', 'An open pull request references this issue. Check whether it covers your idea.'];
+  if (view.status !== 'checked' || view.hasMore) return ['Check the full discussion', 'The timeline check is incomplete. Look for recent claims and pull requests on GitHub.'];
+  return ['Read the discussion before starting', 'No assignee is listed. Check recent comments and the project’s rules before taking this on.'];
+}
+
 function statusBadges(row, issue, source) {
   row.replaceChildren(...availabilityBadges(issue, source).map(([label, tone]) => element('span', 'cpd-pill ' + (tone ? 'cpd-' + tone : ''), label)));
 }
@@ -354,6 +369,8 @@ export async function openIssue(issue, options = {}) {
   actions.append(opener);
   if (typeof options.toggleSaved === 'function') actions.append(bookmark);
   header.append(repo, title, badges, source, actions);
+  const decision = element('section', 'cpd-decision');
+  decision.setAttribute('aria-label', 'Suggested next step');
   const activityRegion = element('section', 'cpd-section cpd-activity');
   const description = element('section', 'cpd-section');
   const descriptionText = element('div', 'cpd-description');
@@ -384,7 +401,7 @@ export async function openIssue(issue, options = {}) {
     plan = normalizePlan(update(latest));
     if (!memoryOnly) {
       try {
-        if (plan.checks.some(Boolean) || plan.note || plan.approach) localStorage.setItem(key, JSON.stringify(plan));
+        if (plan.stage !== 'preparing' || plan.checks.some(Boolean) || plan.note || plan.approach) localStorage.setItem(key, JSON.stringify(plan));
         else localStorage.removeItem(key);
       } catch { memoryOnly = true; }
     }
@@ -394,11 +411,22 @@ export async function openIssue(issue, options = {}) {
       if (result === true && !saved && !retired) { saved = true; showBookmark(); }
     }
     try {
-      const result = options.onPlanChange?.(issue, normalizePlan(plan));
+      const result = options.onPlanChange?.(activeIssue, normalizePlan(plan));
       if (result && typeof result.then === 'function') result.then(reflectBookmark).catch(() => announce('Your workbench could not be updated.'));
       else reflectBookmark(result);
     } catch { announce('Your workbench could not be updated.'); }
   }
+  const stageField = element('label', 'cpd-field');
+  const stageSelect = element('select');
+  for (const [value, label] of Object.entries(stages)) {
+    const option = element('option', '', label);
+    option.value = value;
+    stageSelect.append(option);
+  }
+  stageSelect.value = plan.stage;
+  stageSelect.addEventListener('change', () => changePlan(latest => ({ ...latest, stage: stageSelect.value })));
+  stageField.append(element('span', '', 'My contribution status'), stageSelect);
+  prep.append(stageField);
   checklist.forEach((caption, i) => {
     const label = element('label', 'cpd-check-row');
     const input = element('input');
@@ -456,7 +484,7 @@ export async function openIssue(issue, options = {}) {
   jumps.setAttribute('aria-label', 'Issue detail shortcuts');
   jumps.append(button('Read issue', 'book', () => jump(description), 'cpd-jump'), button('My plan', 'check', () => jump(prep), 'cpd-jump'));
   bar.insertBefore(jumps, close);
-  body.append(header, activityRegion, description, prep, draftSection, signals);
+  body.append(header, decision, activityRegion, description, prep, draftSection, signals);
   panel.append(bar, body); dialog.append(panel); document.body.append(dialog);
 
   let saved = typeof options.isSaved === 'function' ? !!options.isSaved(issue) : !!options.isSaved;
@@ -467,7 +495,7 @@ export async function openIssue(issue, options = {}) {
   async function toggleBookmark() {
     bookmark.disabled = true;
     try {
-      const result = await options.toggleSaved(issue);
+      const result = await options.toggleSaved(activeIssue);
       if (typeof result === 'boolean') saved = result;
       else if (typeof options.isSaved === 'function') saved = !!options.isSaved(issue);
       else saved = !saved;
@@ -481,6 +509,8 @@ export async function openIssue(issue, options = {}) {
     statusBadges(badges, activeIssue, data.source);
     source.textContent = provenance(data, loading);
     activeActivity = activityView(data.activity, issue);
+    const [heading, advice] = nextStep(activeIssue, data, activeActivity, loading);
+    decision.replaceChildren(element('h3', '', heading), element('p', '', advice));
     renderActivity(activityRegion, activeActivity, data.source, loading, issue);
     draft.value = firstComment(activeIssue, approach.input.value, activeActivity);
   }
@@ -522,6 +552,7 @@ export async function openIssue(issue, options = {}) {
       if (typeof data.issue?.repo !== 'string' || data.issue.repo.toLowerCase() !== issue.repo.toLowerCase() || Number(data.issue.number) !== Number(issue.number)) throw new Error();
       activeIssue = { ...issue, ...data.issue };
       updateHeader(data);
+      options.onIssueRead?.(activeIssue);
       renderBody(descriptionText, activeIssue.body);
     } catch {
       if (retired || currentRequest !== controller) return;
@@ -545,7 +576,7 @@ export async function openIssue(issue, options = {}) {
         updateHeader({ source: 'snapshot', asOf: local.asOf });
         renderBody(descriptionText, activeIssue.body);
       } else {
-        updateHeader(listing);
+        updateHeader({ ...listing, cache: 'stale' });
         source.textContent += ' The latest detail request was unavailable.';
         if (issue.body) renderBody(descriptionText, issue.body);
         else descriptionText.replaceChildren(element('p','cpd-muted','The description could not be loaded. Open GitHub to read the issue and check its current status.'));
