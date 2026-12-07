@@ -1,3 +1,4 @@
+import {discover} from './github-discovery.js';
 import {esc,icon} from './icons.js';
 import {availableAt,evidence} from './daily.js';
 import {policyNames,policies} from './policies.js';
@@ -26,9 +27,23 @@ export function discoveryView(main, rows, clear) {
     request?.abort();const ctl=new AbortController();request=ctl;
     if(!background)results.innerHTML='<p class="desk-empty">Checking repository activity and open issues…</p>';
     try {
-      const r=await fetch('./api/discover?'+new URLSearchParams({q:term,policy,page}),{signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(18000)])});
-      const data=await r.json();
-      if(!r.ok)throw Error(r.status===400?data.error:'GitHub search is temporarily unavailable.');
+      let r={ok:false,status:503},data={};
+      try{
+        r=await fetch('./api/discover?'+new URLSearchParams({q:term,policy,page}),{signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(14000)])});
+        data=await r.json();
+      }catch(e){if(ctl.signal.aborted)throw e;r={ok:false,status:503};}
+      if (r.status===400) throw Error(data.error);
+      if (!r.ok || data.source!=='live' || data.cache==='stale') {
+        const request=async(path)=>{
+          const response=await fetch('https://api.github.com'+path,{signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(5000)]),credentials:'omit',referrerPolicy:'no-referrer'});
+          if(!response.ok)throw Object.assign(Error('GitHub search is temporarily unavailable.'),{status:response.status});
+          return response.json();
+        };
+        try {
+          const fresh=await discover({term,policy,page},request,Date.now());
+          data={...fresh,source:'live',asOf:new Date().toISOString()};
+        } catch(e){if(!r.ok || !Array.isArray(data.issues))throw e;}
+      }
       if(ctl.signal.aborted||!results.isConnected)return;
       clear();
       const matches=data.issues.filter(i=>availableAt(i,data.asOf));

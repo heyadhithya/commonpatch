@@ -1,4 +1,4 @@
-import { policies } from '../public/policies.js';
+import { policies } from './policies.js';
 
 export const repoPattern = /^[a-z\d][a-z\d-]{0,38}\/(?!\.{1,2}$)[\w.-]{1,100}$/i;
 export function established(repo, cutoff) {

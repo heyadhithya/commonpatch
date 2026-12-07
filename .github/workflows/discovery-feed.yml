@@ -1,0 +1,27 @@
+name: Refresh public discovery feed
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency: commonpatch-discovery-feed
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check public issues and publish the last successful sample
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/discovery-feed.mjs "$RUNNER_TEMP/discovery.json"
+          if ! gh release view discovery-feed >/dev/null 2>&1; then
+            gh release create discovery-feed --target "$GITHUB_SHA" --title "CommonPatch discovery feed" --notes "Dated public issue samples used when GitHub search is unavailable." --latest=false
+          fi
+          gh release upload discovery-feed "$RUNNER_TEMP/discovery.json" --clobber

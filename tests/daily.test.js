@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {dailyFeed,recordStatus,externalRef} from '../public/daily.js';
 import {policyFor} from '../public/policies.js';
-import {established,discover} from '../lib/discovery.js';
+import {established,discover} from '../public/github-discovery.js';
 
 test('daily feed respects selected projects and the review boundary',()=>{
   const issues=[{repo:'Org/Map',id:'x',updatedAt:'2026-12-01'},{repo:'Org/Map',id:'y',updatedAt:'2026-12-04'},{repo:'Org/Climate',id:'z',updatedAt:'2026-12-03'}];
