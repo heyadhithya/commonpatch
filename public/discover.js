@@ -15,7 +15,18 @@ function githubSearch(){
   url.search=new URLSearchParams({type:'issues',q:'is:issue is:open archived:false is:unlocked no:assignee label:"good first issue","help wanted" '+scope});
   return '<a class="text-link" href="'+esc(url.href)+'" target="_blank" rel="noopener noreferrer">Browse GitHub’s issue search ↗</a>';
 }
-export function discoveryView(main, rows, clear) {
+export function discoveryView(main, rows, clear, writeRoute) {
+  const params=new URLSearchParams(location.hash.split('?')[1]||'');
+  term=(params.get('q')||'').slice(0,80);
+  policy=Object.hasOwn(policyNames,params.get('policy'))?params.get('policy'):'';
+  page=Math.max(1,Math.min(200,parseInt(params.get('page'),10)||1));
+  function syncRoute(){
+    const next=new URLSearchParams();
+    if(term)next.set('q',term);
+    if(policy)next.set('policy',policy);
+    if(page>1)next.set('page',page);
+    writeRoute('#discover'+(next.size?'?'+next:''));
+  }
   main.innerHTML=`<section class="shell desk discovery"><header class="edition"><div><h1>GitHub <em>discovery.</em></h1><p>Open, unassigned issues in established public repositories.</p></div></header>
   <form class="discovery-form"><label>Project or topic<input name="q" type="search" maxlength="80" placeholder="e.g. maps or electron/electron" value="${esc(term)}"></label><label>AI contribution policy<select name="policy"><option value="">Any policy</option>${Object.entries(policyNames).map(([key,title])=>'<option value="'+key+'" '+(policy===key?'selected':'')+'>'+esc(title)+'</option>').join('')}</select></label><button class="btn btn-dark" type="submit">${icon('search',17)} Search GitHub</button></form>
   <details class="criteria"><summary>How repositories are selected</summary><p>Public, non-fork, active repositories with at least 100 stars, a recognized license and a push in the past year. Topic search samples repositories with beginner issues, ordered by stars. An exact repository search also checks help-wanted labels. Checked policy filters cover projects with linked maintainer guidance.</p></details><div class="discover-results" aria-live="polite"></div></section>`;
@@ -53,8 +64,8 @@ export function discoveryView(main, rows, clear) {
         '<div class="desk-links">'+(page>1?'<button data-step="-1">← Previous repositories</button>':'')+(data.more?'<button data-step="1">Next repositories →</button>':'')+githubSearch()+'</div>';
     }catch(e){if(!ctl.signal.aborted&&results.isConnected)results.innerHTML='<p class="desk-empty">'+esc(e.name==='TimeoutError'?'GitHub took too long to respond.':e.message)+' <button class="text-link" data-retry>Retry search</button></p>'+githubSearch();}
   }
-  form.onsubmit=e=>{e.preventDefault();term=form.elements.q.value.trim();policy=form.elements.policy.value;page=1;search();};
-  results.onclick=e=>{const step=e.target.closest('[data-step]');if(step){page+=Number(step.dataset.step);search();}else if(e.target.closest('[data-retry]'))search();};
+  form.onsubmit=e=>{e.preventDefault();term=form.elements.q.value.trim();policy=form.elements.policy.value;page=1;syncRoute();search();};
+  results.onclick=e=>{const step=e.target.closest('[data-step]');if(step){page+=Number(step.dataset.step);syncRoute();search();}else if(e.target.closest('[data-retry]'))search();};
   refreshActive=()=>search(true);
   search();
 }

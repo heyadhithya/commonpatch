@@ -226,7 +226,9 @@ function daily(){
 function drawView(){
   setNav();
   if(page==='today')daily();
-  else if(page==='discover')discoveryView(main,renderIssue,()=>visibleIssues.clear());
+  else if(page==='discover')discoveryView(main,renderIssue,()=>visibleIssues.clear(),hash=>{
+    history.replaceState(null,'',location.pathname+location.search+hash);routeKey=hash;
+  });
   else if(page==='explore') explore();
   else if(page==='projects')projects();
   else if(page==='guide'){main.innerHTML=renderGuide();bindGuide(main);}
