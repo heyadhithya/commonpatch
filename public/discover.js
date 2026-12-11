@@ -27,7 +27,7 @@ export function discoveryView(main, rows, clear, writeRoute) {
     if(page>1)next.set('page',page);
     writeRoute('#discover'+(next.size?'?'+next:''));
   }
-  main.innerHTML=`<section class="shell desk discovery"><header class="edition"><div><h1>GitHub <em>discovery.</em></h1><p>Open, unassigned issues in established public repositories.</p></div></header>
+  main.innerHTML=`<section class="shell desk discovery"><header class="edition"><div><h1>GitHub search</h1><p>Open, unassigned issues in established public repositories.</p></div></header>
   <form class="discovery-form"><label>Project or topic<input name="q" type="search" maxlength="80" placeholder="e.g. maps or electron/electron" value="${esc(term)}"></label><label>AI contribution policy<select name="policy"><option value="">Any policy</option>${Object.entries(policyNames).map(([key,title])=>'<option value="'+key+'" '+(policy===key?'selected':'')+'>'+esc(title)+'</option>').join('')}</select></label><button class="btn btn-dark" type="submit">${icon('search',17)} Search GitHub</button></form>
   <details class="criteria"><summary>How repositories are selected</summary><p>Public, non-fork, active repositories with at least 100 stars, a recognized license and a push in the past year. Topic search samples repositories with beginner issues, ordered by stars. An exact repository search also checks help-wanted labels. Checked policy filters cover projects with linked maintainer guidance.</p></details><div class="discover-results" aria-live="polite"></div></section>`;
   const form=main.querySelector('form');
@@ -43,8 +43,8 @@ export function discoveryView(main, rows, clear, writeRoute) {
         r=await fetch('./api/discover?'+new URLSearchParams({q:term,policy,page}),{signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(14000)])});
         data=await r.json();
       }catch(e){if(ctl.signal.aborted)throw e;r={ok:false,status:503};}
-      if (r.status===400) throw Error(data.error);
-      if (!r.ok || data.source!=='live' || data.cache==='stale') {
+      if (r.status===400) throw Error(data.error||'Check the project or topic and try again.');
+      if (!r.ok || data.source!=='live' || data.cache==='stale' || !Array.isArray(data.issues)) {
         const request=async(path)=>{
           const response=await fetch('https://api.github.com'+path,{signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(5000)]),credentials:'omit',referrerPolicy:'no-referrer'});
           if(!response.ok)throw Object.assign(Error('GitHub search is temporarily unavailable.'),{status:response.status});
@@ -53,7 +53,7 @@ export function discoveryView(main, rows, clear, writeRoute) {
         try {
           const fresh=await discover({term,policy,page},request,Date.now());
           data={...fresh,source:'live',asOf:new Date().toISOString()};
-        } catch(e){if(!r.ok || !Array.isArray(data.issues))throw e;}
+        } catch(e){if(!r.ok || !Array.isArray(data.issues))throw Error('Could not reach GitHub. Check your connection and try again.');}
       }
       if(ctl.signal.aborted||!results.isConnected)return;
       clear();

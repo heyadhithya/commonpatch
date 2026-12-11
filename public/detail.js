@@ -487,6 +487,7 @@ export async function openIssue(issue, options = {}) {
   jumps.append(button('Read issue', 'book', () => jump(description), 'cpd-jump'), button('My plan', 'check', () => jump(prep), 'cpd-jump'));
   bar.insertBefore(jumps, close);
   const policy = policyFor(issue.repo);
+  if(policy.kind !== 'prohibited') jumps.append(button('Draft','copy',()=>jump(draftSection),'cpd-jump'));
   const rules = element('section','cpd-section');
   rules.append(element('h3','',policyNames[policy.kind]),element('p','cpd-muted',policy.detail),external('Project guidance',policy.url,'book'));
   body.append(header, decision, rules, activityRegion, description, prep);
@@ -539,6 +540,7 @@ export async function openIssue(issue, options = {}) {
   dialog.showModal(); close.focus({ preventScroll: true });
   const listing = { source: options.source ?? issue.source, asOf: options.asOf ?? issue.asOf, cache: options.cache ?? issue.cache };
   updateHeader(listing, true);
+  if(options.openPlan)jump(prep);
   async function load() {
     currentRequest?.abort();
     const controller = new AbortController();

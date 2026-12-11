@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dailyFeed,recordStatus,externalRef} from '../public/daily.js';
+import {dailyFeed,dailySelection,dailyView,checkedIssues,recordStatus,externalRef} from '../public/daily.js';
 import {policyFor} from '../public/policies.js';
 import {established,discover} from '../public/github-discovery.js';
 
@@ -34,4 +34,51 @@ test('AI policy defaults to unknown and public references require a valid issue 
   assert.equal(policyFor('libsdl-org/SDL').kind,'prohibited');assert.equal(policyFor('electron/electron').kind,'allowed');
   assert.equal(policyFor('other/SDL').kind,'unknown');
   assert.equal(externalRef('other/repo#0'),null);assert.equal(externalRef('other/repo#3').external,true);
+});
+
+const preferences={following:[],reviewed:0};
+const sampleBoard={asOf:'2026-12-09T12:00:00Z',projects:[],source:'snapshot',issues:[
+  {repo:'a/Map',id:'a/Map#20',number:20,title:'Map <badge>',project:'A & B',updatedAt:'2026-12-08',labels:['good first issue']},
+  {repo:'a/Map',id:'a/Map#15',number:15,title:'Marker',updatedAt:'2026-12-04',labels:['help welcome']},
+  {repo:'b/Weather',id:'b/Weather#3',number:3,title:'Rain',updatedAt:'2026-12-06',labels:['starter','help wanted']},
+  {repo:'c/Trails',id:'c/Trails#9',number:9,title:'Trail',updatedAt:'2026-12-03',labels:['easy pick']},
+]};
+
+test('spotlights different projects and removes exactly the highlighted issue from the feed',()=>{
+  const first=dailySelection(sampleBoard,preferences);
+  assert.deepEqual(first.picks.map(i=>i.id),['a/Map#20','b/Weather#3','c/Trails#9']);
+  assert.deepEqual(first.counts,{'':3,starter:2,help:2});
+  const next=dailySelection(sampleBoard,preferences,'b/Weather#3','starter');
+  assert.equal(next.lead.title,'Rain');
+  assert.deepEqual(next.rows.map(i=>i.id),['a/Map#20','c/Trails#9']);
+  assert.deepEqual(next.counts,{'':3,starter:2,help:1});
+  assert.equal(dailySelection(sampleBoard,preferences,'removed').lead,first.lead);
+});
+test('a new assignment is excluded from both the spotlight and filter counts',()=>{
+  const key='a/map#20';
+  checkedIssues.set(key,{label:'Assigned',at:'2026-12-10'});
+  try{
+    const selected=dailySelection(sampleBoard,preferences,'a/Map#20','help');
+    assert.equal(selected.lead.id,'b/Weather#3');
+    assert.deepEqual(selected.rows.map(i=>i.id),['a/Map#15']);
+    assert.equal(selected.counts[''],2);
+    const followed=dailySelection(sampleBoard,{following:['a/map'],reviewed:0});
+    assert.equal(followed.lead.id,'a/Map#15');
+    assert.equal(followed.picks.length,1);
+    assert.equal(followed.rows.length,0);
+    assert.equal(dailySelection(sampleBoard,{following:[],reviewed:Date.parse(sampleBoard.asOf)}).lead,undefined);
+  } finally{checkedIssues.delete(key);}
+});
+test('today escapes project and issue text and never offers review for a snapshot or filtered subset',()=>{
+  const html=(board,kind='')=>dailyView({board,saved:[],renderIssue:()=>'',register:()=>{},feedLabel:()=>board.source,loading:false,feedLimit:5,
+    selection:dailySelection(board,preferences,'',kind),kind});
+  const snapshot=html(sampleBoard);
+  assert.match(snapshot,/Map &lt;badge&gt;/);
+  assert.match(snapshot,/A &amp; B/);
+  assert.doesNotMatch(snapshot,/data-action="review"/);
+  const live={...sampleBoard,source:'live'};
+  assert.match(html(live),/data-action="review"/);
+  assert.doesNotMatch(html(live,'starter'),/data-action="review"/);
+  assert.doesNotMatch(html({...live,cache:'stale'}),/data-action="review"/);
+  assert.match(html({...live,issues:[],asOf:null}),/Try again/);
 });

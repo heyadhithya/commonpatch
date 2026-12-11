@@ -1,4 +1,5 @@
 const shapes = {
+  arrow:'<path d="M4 12h16m-7-7 7 7-7 7"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
   map:'<path d="m3 5 6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15M15 6v15"/>',
   compass:'<circle cx="12" cy="12" r="9"/><path d="m15.8 8.2-2.1 5.6-5.5 2 2.1-5.5z"/>',
