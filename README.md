@@ -39,7 +39,7 @@ The frontend uses native ES modules, semantic HTML, native dialogs, and CSS. Thr
 | `GET /api/issue?repo=owner/name&number=N` | Reads an allowlisted issue, including current state, description, and bounded timeline context when available. |
 | `GET /api/discover?q=topic&policy=allowed` | Samples qualifying public repositories and returns open opportunities with repository evidence. |
 | `GET /api/issue?repo=owner/name&number=N&scope=github` | Reads a public issue outside the catalog. Add `mode=status` to skip the timeline when watching for status changes. |
-| `public/data/board.json` | A dated, manually checked fallback for slow or unavailable upstream requests. |
+| `public/data/board.json` | Bundled issue summaries used at startup and when both upstream services are unavailable. |
 | `public/data/projects.json` | Public project descriptions, official contribution guides, project languages, and explicit invitation labels. |
 
 The public board uses a bounded search window. Counts describe the indexed results. GitHub is authoritative for current state. A project’s primary language does not establish which skills a particular issue requires. Maintainer labels do not establish effort or guarantee an issue is free to claim.
@@ -61,3 +61,7 @@ Open [The Daily Patch on Hit My Target](https://hitmytarget.app/commonpatch). Fo
 GitHub discovery searches public repositories by topic or exact repository name. The sample requires 100 stars, recent pushes, a recognized license and a non-archived, non-fork repository. Results must have an invitation label and be open, unlocked and unassigned at the time of the search. The detail drawer reads GitHub again when opened. Repository signals help with selection and cannot guarantee project safety or maintainer responsiveness.
 
 AI policy filters use a small collection of project-authored sources. Follow the linked policy for permitted uses, disclosure requirements and exceptions. Other repositories show an unverified policy. The active tab can query the public GitHub API directly if the shared server is rate-limited. A scheduled GitHub Action refreshes first-page discovery samples every six hours. During outages the app can serve the last published sample with its original timestamp.
+
+## Board freshness
+
+The visible board checks every five minutes. The API fetches all GitHub search pages for each catalog group, up to GitHub’s ten-page search ceiling. Missing pages, duplicate rows across pages and incomplete searches prevent a complete result. The separate board-feed workflow checks the catalog twice an hour and publishes only complete public summaries. During failures the API tries the latest published board, then the bundled edition. The UI displays its actual check time. Issue detail, assignment and discussion should still be confirmed on GitHub.

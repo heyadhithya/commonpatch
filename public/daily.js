@@ -142,6 +142,11 @@ export function dailyView({sync='',changes=[],board,saved,renderIssue,register,f
     </header>
     ${changes.length?'<button class="update-link" data-action="updates">'+icon('signal',17)+changes.length+' new or updated in the last index check '+icon('arrow',16)+'</button>':''}
     ${feature(selection,saved,board,loading,prefs)}
+    <nav class="catalog-strip" aria-label="Browse the index">
+      <a href="#explore">${icon('issue',17)} <strong>${board.asOf?board.issues.length:'…'}</strong> indexed issues</a>
+      <a href="#projects">${icon('layers',17)} <strong>${board.asOf?board.projects.length:'…'}</strong> projects</a>
+      <button data-action="find">${icon('search',17)} Search issues <kbd>/</kbd></button>
+    </nav>
     <div class="desk-columns"><section class="feed-content">
       <header class="desk-heading"><h2>${prefs.reviewed?'Since your review':'Issue feed'}</h2>
         <button class="btn" data-action="follow" ${board.projects.length?'':'disabled'}>${icon('filter',15)}${following?'Following '+following:'Follow projects'}</button></header>

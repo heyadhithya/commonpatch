@@ -247,3 +247,57 @@ test('the timeline is optional, skips a depleted quota, and distinguishes an emp
     assert.equal(calls, outcome === 'quota' ? 1 : 2);
   }
 });
+
+test('reads every page of a catalog search and verifies coverage',async()=>{
+  const pages=[];
+  const service=scenario(async url=>{
+    const n=Number(url.searchParams.get('page'));
+    pages.push(n);
+    const rows=Array.from({length:n===3?29:100},(_,i)=>githubIssue((n-1)*100+i+1));
+    return page(rows,{total_count:229});
+  });
+  const result=await service.getBoard();
+  assert.deepEqual(pages,[1,2,3]);
+  assert.equal(result.complete,true);
+  assert.equal(result.issues.length,229);
+});
+
+test('a duplicate across pages or failed later page cannot claim completeness',async()=>{
+  for(const failure of [true,false]){
+    const service=scenario(async url=>url.searchParams.get('page')==='1'
+      ?page(Array.from({length:100},(_,i)=>githubIssue(i+1)),{total_count:101})
+      :failure?new Response(null,{status:503}):page([githubIssue(100)],{total_count:101}));
+    const result=await service.getBoard();
+    assert.equal(result.partial,true);
+    assert.equal(result.issues.length,100);
+  }
+});
+
+test('prefers a dated complete scheduled edition to truncated results or an outage',async()=>{
+  const asOf=new Date(startTime-60000).toISOString();
+  for(const unavailable of [true,false]){
+    const service=scenario(async()=>unavailable?new Response(null,{status:503}):page([],{total_count:100}),
+      {loadBoard:async()=>({...snapshot,asOf,complete:true})});
+    const result=await service.getBoard();
+    assert.equal(result.source,'snapshot');
+    assert.equal(result.complete,true);
+    assert.equal(result.asOf,asOf);
+  }
+});
+
+test('search limits are reported and cannot replace a recent complete edition',async()=>{
+  let clock=startTime, calls=0;
+  const svc=scenario(async url=>{
+    calls++;
+    if(calls===1)return page([githubIssue(1)]);
+    const offset=(Number(url.searchParams.get('page'))-1)*100;
+    return page(Array.from({length:100},(_,i)=>githubIssue(offset+i+1)),{total_count:1001});
+  },{now:()=>clock});
+  const initial=await svc.getBoard();
+  clock+=301000;
+  const result=await svc.getBoard();
+  assert.equal(calls,11);
+  assert.equal(result.cache,'stale');
+  assert.equal(result.asOf,initial.asOf);
+  assert.deepEqual(result.issues,initial.issues);
+});

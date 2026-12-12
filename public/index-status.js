@@ -4,7 +4,14 @@ export function describeIndex(board, loading) {
     : { label: 'Index unavailable', detail: 'The index could not be retrieved. Retry when you have a connection.' };
   if (board.cache === 'stale') return {
     label: 'Last successful check',
-    detail: 'GitHub could not be reached on the latest attempt. The board is showing the most recent available check.'
+    detail: 'The latest search could not be verified. The board is showing the most recent available check.'
+  };
+  if (loading && board.source === 'snapshot' && board.complete) return {
+    label: 'Checking for updates…', detail: 'Showing the last complete edition while GitHub is checked.'
+  };
+  if (board.source === 'snapshot' && board.complete) return {
+    label: 'Last complete index',
+    detail: 'The latest search could not be verified. This saved edition covers every project at the time shown. CommonPatch will retry automatically.'
   };
   if (board.source === 'snapshot') return {
     label: 'Dated snapshot',
@@ -22,7 +29,7 @@ export function describeIndex(board, loading) {
 
 // Compare only successful editions. A rate-limit fallback must never roll the feed back.
 export function nextEdition(current,next){
-  if(current.asOf && (Date.parse(next.asOf)<Date.parse(current.asOf) ||
+  if(current.asOf && ((current.complete && next.partial && Date.now()-Date.parse(current.asOf)<86400000) || Date.parse(next.asOf)<Date.parse(current.asOf) ||
     (current.source==='live' && next.source!=='live' && Date.parse(next.asOf)===Date.parse(current.asOf)))){
     return {...current,cache:'stale'};
   }

@@ -1,0 +1,34 @@
+name: Refresh complete issue board
+on:
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/board-feed.yml'
+      - 'lib/board-service.js'
+      - 'scripts/board-feed.mjs'
+      - 'public/data/projects.json'
+permissions: {}
+concurrency: commonpatch-board-feed
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Publish only complete, public issue summaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/board-feed.mjs "$RUNNER_TEMP/board.json"
+          if ! gh release view board-feed >/dev/null 2>&1; then
+            gh release create board-feed --target "$GITHUB_SHA" --title "CommonPatch issue board" --notes "Last complete check of the public project catalog." --latest=false
+          fi
+          gh release upload board-feed "$RUNNER_TEMP/board.json" --clobber

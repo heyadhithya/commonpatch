@@ -34,6 +34,7 @@ function syncClock(){
   control.disabled=loading||!navigator.onLine;
   const minutes=Math.max(1,Math.ceil((lastAttempt+interval-Date.now())/60000));
   control.querySelector('span').textContent=!navigator.onLine?'Offline':loading?'Checking…':'Auto · '+minutes+' min';
+  control.setAttribute('aria-label',control.querySelector('span').textContent+' · Refresh issue index');
   control.title='Refresh now. The board checks every five minutes while visible.';
 }
 let feedLimit=5;
@@ -85,7 +86,7 @@ function updateIndexExplanation(){
   if(!section)return;
   const info=describeIndex(board,loading);
   const time=board.asOf?'<p>Checked <time datetime="'+esc(board.asOf)+'">'+esc(new Date(board.asOf).toLocaleString(undefined,{dateStyle:'long',timeStyle:'short'}))+'</time>.</p>':'';
-  section.innerHTML='<p class="index-source"><strong>'+esc(info.label)+'</strong></p><p>'+esc(info.detail)+'</p>'+time+'<p>CommonPatch reuses recent results for up to five minutes. The original GitHub issue has the latest discussion and assignment.</p>';
+  section.innerHTML='<p class="index-source"><strong>'+esc(info.label)+'</strong></p><p>'+esc(info.detail)+'</p>'+time+'<p>CommonPatch checks the catalog every five minutes while this tab is visible. A separate scheduled check saves complete editions twice an hour. The original GitHub issue has the latest discussion and assignment.</p>';
 }
 function setNav(){
   document.querySelectorAll('[data-nav]').forEach(a=>{
