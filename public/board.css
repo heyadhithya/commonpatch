@@ -246,3 +246,25 @@
   .directory-repo,
   .directory-guide a { padding-block: 9px; }
 }
+
+.sync-controls, .edition .sync-controls, .sync-now, .update-link, .cause-picker a {
+  display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+}
+.sync-now, .update-link {
+  background:#dbf2e6; color:#124f42; border-radius:9px; padding:9px 13px;
+  min-height:40px; font-size:.8rem; font-weight:650;
+}
+.sync-now:hover, .update-link:hover { background:#c4ead9; }
+.sync-now:disabled { background:#eef1ec; color:#48584f; cursor:default; }
+.update-link { margin:0 0 16px; text-align:left; }
+.update-list a { display:block; padding:14px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.update-list small { display:block; color:var(--muted); margin-bottom:4px; }
+.cause-picker h2 { margin-bottom:10px; }
+.cause-picker a { min-height:42px; border-top:1px solid var(--line); font-size:.9rem; color:var(--teal); }
+.cause-picker a:hover { text-decoration:underline; }
+.cause-picker b { margin-left:auto; font-variant-numeric:tabular-nums; }
+.cause-picker .text-link { justify-content:space-between; }
+@media(max-width:720px){
+  .edition .sync-controls,.patch-view-head .sync-controls { width:100%; justify-content:space-between; gap:4px; }
+  .sync-now { font-size:.75rem; padding:7px 9px; gap:5px; }
+}

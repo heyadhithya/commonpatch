@@ -4,7 +4,7 @@ import {categories, icon, esc} from './icons.js';
 import {snapshotBoard, onlineBoard, readSaved, refreshSavedTitle, toggleSaved, saveCollection, isSaved, filterIssues, starter, collectionIssue, parseCollection, collectionLink} from './store.js';
 import {openIssue, getIssuePlan, stages} from './detail.js';
 import {openSession} from './session.js';
-import {describeIndex} from './index-status.js';
+import {describeIndex,changedIssues,nextEdition} from './index-status.js';
 import {renderGuide, bindGuide} from './guide.js';
 
 const main = document.getElementById('main');
@@ -23,6 +23,19 @@ let loading = true;
 let loadError = '';
 let latestRequest = 0;
 let lastAttempt = 0;
+const interval = 300000;
+let changes = [];
+function syncControls(){
+  return `<button class="sync-now" type="button" data-action="sync" aria-label="Refresh issue index">${icon('refresh',16)}<span></span></button>`;
+}
+function syncClock(){
+  const control=select('.sync-now');
+  if(!control)return;
+  control.disabled=loading||!navigator.onLine;
+  const minutes=Math.max(1,Math.ceil((lastAttempt+interval-Date.now())/60000));
+  control.querySelector('span').textContent=!navigator.onLine?'Offline':loading?'Checking…':'Auto · '+minutes+' min';
+  control.title='Refresh now. The board checks every five minutes while visible.';
+}
 let feedLimit=5;
 let feedKind='';
 let highlight='';
@@ -63,6 +76,7 @@ function feedLabel() {
   return board.asOf?label+' · '+checkedTime(board.asOf):label;
 }
 function syncLabel(){
+  syncClock();
   const box=select('#feed-status');
   if(box){box.classList.toggle('snapshot',board.source!=='live'||board.cache==='stale');box.innerHTML='<i aria-hidden="true"></i><span>'+esc(feedLabel())+'</span>'+icon('help',14);}
 }
@@ -133,7 +147,7 @@ function explore(){
   main.innerHTML=`<section class="shell board patch-board" id="board" aria-labelledby="board-title">
     <header class="patch-view-head">
       <div><h1 id="board-title" tabindex="-1">Explore issues</h1><p>Find a first contribution to open-source projects serving the public good.</p></div>
-      <button type="button" class="feed-status" id="feed-status" data-action="index-status" title="About the issue index"></button>
+      <div class="sync-controls"><button type="button" class="feed-status" id="feed-status" data-action="index-status" title="About the issue index"></button>${syncControls()}</div>
     </header>
     <div class="board-columns"><div id="desktop-filters"></div><div class="result-rail">
       <div class="patch-board-controls">
@@ -205,7 +219,7 @@ function projects(){
   main.innerHTML=`<section class="shell patch-directory" aria-labelledby="directory-title">
     <header class="patch-view-head">
       <div><h1 id="directory-title">Projects</h1><p>Find repositories to contribute to and follow them in your daily feed.</p></div>
-      <button type="button" class="feed-status" id="feed-status" data-action="index-status" title="About the issue index"></button>
+      <div class="sync-controls"><button type="button" class="feed-status" id="feed-status" data-action="index-status" title="About the issue index"></button>${syncControls()}</div>
     </header>
     <form id="project-finder" class="directory-finder" role="search" aria-label="Find projects">
       <label class="search-box">${icon('search',18)}<input name="q" type="search" placeholder="Project, repository or topic" aria-label="Search projects" value="${esc(finderValues.get('q'))}"></label>
@@ -319,7 +333,8 @@ function daily(){
   featured=selection.picks;
   if(highlight!==selection.lead?.id)highlight='';
   visibleIssues=new Map();
-  main.innerHTML=dailyView({board,saved:readSaved(),renderIssue,register:i=>visibleIssues.set(i.id.toLowerCase(),i),feedLabel,loading,feedLimit,selection,kind:feedKind});
+  main.innerHTML=dailyView({sync:syncControls(),changes,board,saved:readSaved(),renderIssue,register:i=>visibleIssues.set(i.id.toLowerCase(),i),feedLabel,loading,feedLimit,selection,kind:feedKind});
+  syncClock();
   if(card)focusTarget(card)?.focus({preventScroll:true});
   else if(key)select('[data-'+key+'="'+CSS.escape(active.dataset[key])+'"]',main)?.focus({preventScroll:true});
 }
@@ -345,12 +360,16 @@ function updateBoardView(){
   else if(page==='collection'||page==='workbench')workbench();
 }
 async function refresh(force=false){
-  lastAttempt=Date.now();const token=++latestRequest;loading=true;loadError='';
+  lastAttempt=Date.now();const token=++latestRequest;loading=true;loadError='';syncClock();
   if(!board.asOf) snapshotBoard().then(data=>{if(token===latestRequest&&!settled){board=data;updateBoardView();}}).catch(()=>{});
   try {
     const next=await onlineBoard(force);
     if(token!==latestRequest)return;
-    board=next;
+    const edition=nextEdition(board,next);
+    if(edition.source==='live'&&edition.cache!=='stale'&&edition.asOf!==board.asOf){
+      changes=changedIssues(board,edition);
+    }
+    board=edition;
   }catch {
     if(token!==latestRequest)return;
     if(!board.asOf){try{board=await snapshotBoard();}catch{loadError='The server and the dated index could not be reached. Check your connection and try again.';}}
@@ -570,7 +589,11 @@ async function command(name){
     await refresh(true);
     if(action?.isConnected){action.disabled=false;action.focus();}
   }
-  if(name==='refresh')await refresh(true);
+  if(name==='updates'){
+    utilityDialog('New and updated issues','<div class="update-list">'+changes.map(issue=>
+      '<a href="'+esc(issue.url)+'" target="_blank" rel="noopener noreferrer"><small>'+esc(issue.repo)+' #'+issue.number+'</small>'+esc(issue.title)+' ↗</a>').join('')+'</div>');
+  }
+  if(name==='refresh'||name==='sync')await refresh(true);
 }
 document.addEventListener('click',e=>{
   if(e.target.closest('.skip-link')){e.preventDefault();main.focus();return;}
@@ -640,10 +663,12 @@ window.addEventListener('storage',e=>{
 function tick(){
   if(document.hidden)return;
   if(page==='discover')tickDiscovery();
-  if(!loading && Date.now()-lastAttempt>=300000)refresh();
+  syncClock();
+  if(navigator.onLine && !loading && Date.now()-lastAttempt>=interval)refresh();
   if(page==='today'||page==='workbench')checkSaved(readSaved(),syncWatch);
 }
 document.addEventListener('visibilitychange',tick);
-window.addEventListener('online',()=>{if(!loading)refresh();});
+window.addEventListener('offline',syncClock);
+window.addEventListener('online',()=>{lastAttempt=0;if(!document.hidden)refresh(true);});
 setInterval(tick,60000);
 route();refresh();

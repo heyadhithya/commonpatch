@@ -18,3 +18,13 @@ test('initial loading is distinct from an unavailable index', () => {
   assert.equal(describeIndex({},true).label,'Checking GitHub…');
   assert.equal(describeIndex({},false).label,'Index unavailable');
 });
+
+import { changedIssues, nextEdition } from '../public/index-status.js';
+test('a refresh keeps the newest edition and distinguishes changes from a cold start',()=>{
+  const old={asOf:'2026-12-01',source:'live',issues:[{id:'a',updatedAt:'2026-12-01'},{id:'b',updatedAt:'2026-12-01'}]};
+  const next={asOf:'2026-12-02',source:'live',issues:[old.issues[0],{id:'B',updatedAt:'2026-12-02'},{id:'c',updatedAt:'2026-12-02'}]};
+  assert.deepEqual(changedIssues(old,next).map(i=>i.id),['B','c']);
+  assert.deepEqual(changedIssues({...old,source:'snapshot'},next),[]);
+  assert.deepEqual(nextEdition(next,old),{...next,cache:'stale'});
+  assert.equal(nextEdition(old,next),next);
+});

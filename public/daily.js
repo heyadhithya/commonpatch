@@ -121,7 +121,7 @@ function feature({lead,picks},saved,board,loading,prefs){
   </div>${art}</section>`;
 }
 
-export function dailyView({board,saved,renderIssue,register,feedLabel,loading,feedLimit,selection,kind=''}){
+export function dailyView({sync='',changes=[],board,saved,renderIssue,register,feedLabel,loading,feedLimit,selection,kind=''}){
   const prefs=preferences();
   const {lead,rows,counts}=selection;
   if(lead)register(lead);
@@ -138,8 +138,9 @@ export function dailyView({board,saved,renderIssue,register,feedLabel,loading,fe
   const review=lead && board.source==='live' && board.cache!=='stale' && !kind?'<button data-action="review">Mark feed reviewed</button>':'';
   return `<div class="desk shell">
     <header class="edition"><div><h1>The Daily Patch</h1><p>${esc(dateFormat.format(new Date()))}</p></div>
-      <button class="desk-source" data-action="index-status">${icon('signal',16)}${esc(feedLabel())}${icon('help',15)}</button>
+      <div class="sync-controls"><button class="desk-source" data-action="index-status">${icon('signal',16)}${esc(feedLabel())}${icon('help',15)}</button>${sync}</div>
     </header>
+    ${changes.length?'<button class="update-link" data-action="updates">'+icon('signal',17)+changes.length+' new or updated in the last index check '+icon('arrow',16)+'</button>':''}
     ${feature(selection,saved,board,loading,prefs)}
     <div class="desk-columns"><section class="feed-content">
       <header class="desk-heading"><h2>${prefs.reviewed?'Since your review':'Issue feed'}</h2>
@@ -152,6 +153,9 @@ export function dailyView({board,saved,renderIssue,register,feedLabel,loading,fe
     </section>
     <aside class="daily-rail"><section><header class="desk-heading"><h2>Watching</h2><a class="text-link" href="#workbench">Workbench ${icon('arrow',14)}</a></header>
       ${savedRows||'<p class="desk-empty">Save an issue to track assignments, closures and reopenings here.</p>'}</section>
+      <section class="cause-picker"><h2>Browse by cause</h2>
+        ${[...new Set(board.projects.map(p=>p.category))].sort().map(c=>`<a href="#explore?category=${encodeURIComponent(c)}"><span>${esc(c)}</span><b>${board.issues.filter(i=>i.category===c&&availableAt(i,board.asOf)).length}</b>${icon('arrow',15)}</a>`).join('')}
+        <a class="text-link" href="./causes.html">Project guides ${icon('book',16)}</a></section>
       <section class="discovery-link"><h2>${icon('compass',21)} Find a project</h2><p>Search GitHub by topic, repository or AI contribution policy.</p>
         <a class="text-link" href="#discover">Search GitHub ${icon('arrow',15)}</a></section>
       <a class="guide-link" href="#guide">${icon('book',18)} First contribution guide ${icon('arrow',15)}</a>

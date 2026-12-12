@@ -19,3 +19,21 @@ export function describeIndex(board, loading) {
     detail: 'The latest available GitHub search returned these open, unlocked and unassigned issues with invitation labels from their maintainers.'
   };
 }
+
+// Compare only successful editions. A rate-limit fallback must never roll the feed back.
+export function nextEdition(current,next){
+  if(current.asOf && (Date.parse(next.asOf)<Date.parse(current.asOf) ||
+    (current.source==='live' && next.source!=='live' && Date.parse(next.asOf)===Date.parse(current.asOf)))){
+    return {...current,cache:'stale'};
+  }
+  return next;
+}
+
+export function changedIssues(previous,next){
+  if(previous.source!=='live'||next.source!=='live'||next.cache==='stale')return [];
+  const seen=new Map(previous.issues.map(i=>[i.id.toLowerCase(),Date.parse(i.updatedAt)]));
+  return next.issues.filter(i=>{
+    const id=i.id.toLowerCase();
+    return !seen.has(id)||Date.parse(i.updatedAt)>seen.get(id);
+  });
+}
